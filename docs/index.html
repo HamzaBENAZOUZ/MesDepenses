@@ -7,15 +7,18 @@
   <meta name="description" content="Équilibre de mes comptes : LCL, Boursobank, Revolut. Données stockées uniquement sur cet appareil.">
   <meta name="theme-color" content="#0f766e">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <header class="top">
-    <div>
-      <h1>Mes Dépenses</h1>
-      <p class="sub">Données stockées uniquement sur cet appareil</p>
+    <div class="brand">
+      <img src="icons/logo.png" alt="" class="brand-logo" width="40" height="40">
+      <div>
+        <h1>Mes Dépenses <span id="ver-badge" class="ver" hidden></span></h1>
+        <p class="sub">Données stockées uniquement sur cet appareil</p>
+      </div>
     </div>
     <div class="top-actions">
       <button id="btn-install" class="btn ghost" hidden>Installer</button>

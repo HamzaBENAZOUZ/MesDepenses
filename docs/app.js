@@ -1012,8 +1012,24 @@
   function verNum(v) { return String(v || '').replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0).reduce((a, n) => a * 10000 + n, 0); }
   function showUpdateBanner(html) { const el = $('#update-banner'); el.innerHTML = html; el.hidden = !html; }
 
+  function setVersion(v) { const el = $('#ver-badge'); if (!v) return; el.textContent = 'v' + String(v).replace(/^v/, ''); el.hidden = false; }
+  async function webVersion() {
+    let v = null;
+    try { v = sessionStorage.getItem('mesdepenses.webVersion'); } catch (e) { /* ignore */ }
+    if (!v) {
+      const b = await fetch('build.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+      v = b && b.version;
+      if (!v) {
+        const rel = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`).then(r => r.ok ? r.json() : null).catch(() => null);
+        v = rel && rel.tag_name;
+      }
+      if (v) try { sessionStorage.setItem('mesdepenses.webVersion', v); } catch (e) { /* ignore */ }
+    }
+    setVersion(v);
+  }
   async function initUpdater() {
     if (!isNative) {
+      webVersion();
       $('#app-version').textContent = 'Site web : se met à jour tout seul à chaque ouverture.';
       document.querySelectorAll('[data-native-only]').forEach(el => { el.hidden = true; });
       return;
@@ -1029,6 +1045,7 @@
       }
     } catch (e) { /* ignore */ }
     $('#app-version').textContent = `Version ${upd.current || '?'}`;
+    setVersion(upd.current);
     checkUpdate(false);
   }
 
