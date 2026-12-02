@@ -1,0 +1,517 @@
+/* Mes Dépenses : équilibre des comptes, 100 % local (localStorage). */
+(() => {
+  'use strict';
+
+  const STORAGE_KEY = 'mesdepenses.v1';
+  const HISTORY_PAGE = 30;
+
+  const DEFAULT_ACCOUNTS = [
+    { id: 'lcl', name: 'LCL', role: 'Salaire & dividendes', color: 'var(--lcl)', initial: 0 },
+    { id: 'bourso', name: 'Boursobank', role: 'Crédit immo & voiture', color: 'var(--bourso)', initial: 0 },
+    { id: 'revolut', name: 'Revolut', role: 'Dépenses du quotidien', color: 'var(--revolut)', initial: 0 },
+  ];
+
+  const DEFAULT_CATEGORIES = [
+    'Salaire', 'Dividendes', 'Crédit immo', 'Crédit voiture', 'Assurance', 'Copropriété',
+    'Impôts', 'Pension', 'Épargne', 'Courses', 'Transport', 'Loisirs', 'Santé', 'Vacances', 'Remboursement',
+  ];
+
+  // ---------- état ----------
+  const blankState = () => ({
+    version: 1,
+    accounts: DEFAULT_ACCOUNTS.map(a => ({ ...a })),
+    movements: [],   // {id, date, type:'in'|'out'|'transfer', accountId, toAccountId?, amount, label, category}
+    provisions: [],  // {id, name, accountId, target, saved, due}
+    charges: [],     // {id, label, amount, accountId, paid: {'2026-12': movementId}}
+  });
+
+  let state = load();
+  let historyLimit = HISTORY_PAGE;
+
+  function load() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) return normalize(JSON.parse(raw));
+    } catch (e) { console.warn('Lecture impossible', e); }
+    return blankState();
+  }
+
+  function normalize(s) {
+    const base = blankState();
+    if (!s || typeof s !== 'object') return base;
+    const accounts = Array.isArray(s.accounts) && s.accounts.length ? s.accounts : base.accounts;
+    return {
+      version: 1,
+      accounts: accounts.map(a => ({
+        id: String(a.id), name: String(a.name || a.id), role: String(a.role || ''),
+        color: String(a.color || 'var(--primary)'), initial: num(a.initial),
+      })),
+      movements: (Array.isArray(s.movements) ? s.movements : []).map(m => ({
+        id: String(m.id || uid()), date: String(m.date || today()), type: ['in', 'out', 'transfer'].includes(m.type) ? m.type : 'out',
+        accountId: String(m.accountId), toAccountId: m.toAccountId ? String(m.toAccountId) : undefined,
+        amount: Math.abs(num(m.amount)), label: String(m.label || ''), category: String(m.category || ''),
+      })),
+      provisions: (Array.isArray(s.provisions) ? s.provisions : []).map(p => ({
+        id: String(p.id || uid()), name: String(p.name || ''), accountId: String(p.accountId),
+        target: num(p.target), saved: num(p.saved), due: p.due ? String(p.due) : '',
+      })),
+      charges: (Array.isArray(s.charges) ? s.charges : []).map(c => ({
+        id: String(c.id || uid()), label: String(c.label || ''), amount: num(c.amount),
+        accountId: String(c.accountId), paid: (c.paid && typeof c.paid === 'object') ? c.paid : {},
+      })),
+    };
+  }
+
+  function save() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+    catch (e) { toast('Enregistrement impossible : stockage plein ou bloqué'); }
+    render();
+  }
+
+  // ---------- utilitaires ----------
+  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+  function num(v) { const n = typeof v === 'number' ? v : parseFloat(String(v ?? '').replace(',', '.')); return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0; }
+  function today() { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
+  function monthKey(date) { return (date || today()).slice(0, 7); }
+  const eur = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
+  function money(n) { return eur.format(n); }
+  function signed(n) { return (n > 0 ? '+' : '') + eur.format(n); }
+  function fmtDate(d) { const [y, m, j] = d.split('-'); return `${j}/${m}/${y}`; }
+  function monthLabel(key) { const [y, m] = key.split('-'); return new Date(+y, +m - 1, 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }); }
+  function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+  function acc(id) { return state.accounts.find(a => a.id === id); }
+  function accName(id) { return acc(id)?.name ?? '?'; }
+  const $ = sel => document.querySelector(sel);
+
+  let toastTimer;
+  function toast(msg) {
+    const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+  }
+
+  // ---------- calculs ----------
+  function balance(accountId) {
+    const a = acc(accountId); let b = a ? a.initial : 0;
+    for (const m of state.movements) {
+      if (m.type === 'in' && m.accountId === accountId) b += m.amount;
+      else if (m.type === 'out' && m.accountId === accountId) b -= m.amount;
+      else if (m.type === 'transfer') {
+        if (m.accountId === accountId) b -= m.amount;
+        if (m.toAccountId === accountId) b += m.amount;
+      }
+    }
+    return Math.round(b * 100) / 100;
+  }
+  function provisioned(accountId) {
+    return state.provisions.filter(p => p.accountId === accountId).reduce((s, p) => s + p.saved, 0);
+  }
+  function chargesDue(accountId, key = monthKey()) {
+    return state.charges.filter(c => c.accountId === accountId && !c.paid[key]).reduce((s, c) => s + c.amount, 0);
+  }
+  function monthFlows(key = monthKey()) {
+    let inc = 0, out = 0;
+    for (const m of state.movements) {
+      if (monthKey(m.date) !== key) continue;
+      if (m.type === 'in') inc += m.amount; else if (m.type === 'out') out += m.amount;
+    }
+    return { inc, out };
+  }
+
+  // ---------- rendu ----------
+  function render() {
+    renderAccounts(); renderProvisions(); renderCharges(); renderHistory(); renderDashboard(); renderDatalists();
+  }
+
+  function renderAccounts() {
+    $('#accounts').innerHTML = state.accounts.map(a => {
+      const b = balance(a.id), p = provisioned(a.id), avail = b - p;
+      return `<article class="card acc" style="--acc:${esc(a.color)}">
+        <div class="name">${esc(a.name)}</div>
+        <div class="role">${esc(a.role)}</div>
+        <div class="bal ${b < 0 ? 'neg' : ''}">${money(b)}</div>
+        <div class="avail">Disponible : <strong class="${avail < 0 ? 'neg' : ''}">${money(avail)}</strong>${p ? ` · provisions ${money(p)}` : ''}</div>
+        <div class="row">
+          <button class="btn in" data-action="in" data-acc="${esc(a.id)}">+ Alimenter</button>
+          <button class="btn out" data-action="out" data-acc="${esc(a.id)}">− Retirer</button>
+        </div>
+      </article>`;
+    }).join('');
+  }
+
+  function renderProvisions() {
+    const el = $('#provisions');
+    if (!state.provisions.length) { el.innerHTML = '<div class="empty">Aucune provision. Ex. « Impôts fin d\'année », « Vacances ».</div>'; return; }
+    el.innerHTML = state.provisions.map(p => {
+      const a = acc(p.accountId);
+      const pct = p.target > 0 ? Math.min(100, Math.round(p.saved / p.target * 100)) : 0;
+      const meta = [a ? a.name : '?'];
+      if (p.target > 0) meta.push(`objectif ${money(p.target)} (${pct} %)`);
+      if (p.due) meta.push(`échéance ${fmtDate(p.due)}`);
+      return `<div class="item prov">
+        <span class="dot" style="--acc:${esc(a?.color || 'var(--primary)')}"></span>
+        <div class="main">
+          <div class="title">${esc(p.name)}</div>
+          <div class="meta">${esc(meta.join(' · '))}</div>
+          ${p.target > 0 ? `<div class="bar"><span style="width:${pct}%"></span></div>` : ''}
+        </div>
+        <div class="amt">${money(p.saved)}</div>
+        <div class="btns">
+          <button class="btn tiny" data-action="prov-add" data-id="${esc(p.id)}" title="Mettre de côté">+ De côté</button>
+          <button class="btn tiny" data-action="prov-spend" data-id="${esc(p.id)}" title="Payer avec la provision">Utiliser</button>
+          <button class="btn tiny" data-action="prov-release" data-id="${esc(p.id)}" title="Remettre dans le disponible">Libérer</button>
+          <button class="icon-btn" data-action="prov-edit" data-id="${esc(p.id)}" aria-label="Modifier">✎</button>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  function renderCharges() {
+    const el = $('#charges'); const key = monthKey();
+    if (!state.charges.length) { el.innerHTML = '<div class="empty">Aucune charge. Ajoutez vos prélèvements (crédit immo, assurance…) ou importez votre fichier Excel depuis ⚙︎.</div>'; return; }
+    const total = state.charges.reduce((s, c) => s + c.amount, 0);
+    const left = state.charges.filter(c => !c.paid[key]).reduce((s, c) => s + c.amount, 0);
+    el.innerHTML = `<div class="meta hint">${esc(monthLabel(key))} : ${money(total)} au total, <strong>${money(left)}</strong> restant à payer</div>` +
+      state.charges.map(c => {
+        const a = acc(c.accountId); const paid = !!c.paid[key];
+        return `<div class="item ${paid ? 'paid' : ''}">
+          <span class="dot" style="--acc:${esc(a?.color || 'var(--primary)')}"></span>
+          <div class="main"><div class="title">${esc(c.label)}</div><div class="meta">${esc(a ? a.name : '?')}${paid ? ' · payé ce mois' : ''}</div></div>
+          <div class="amt">${money(c.amount)}</div>
+          <div class="btns">
+            ${paid
+              ? `<button class="btn tiny" data-action="charge-unpay" data-id="${esc(c.id)}">Annuler</button>`
+              : `<button class="btn tiny" data-action="charge-pay" data-id="${esc(c.id)}">Payer</button>`}
+            <button class="icon-btn" data-action="charge-edit" data-id="${esc(c.id)}" aria-label="Modifier">✎</button>
+          </div>
+        </div>`;
+      }).join('');
+  }
+
+  function renderHistory() {
+    const sel = $('#hist-filter'); const cur = sel.value || 'all';
+    sel.innerHTML = `<option value="all">Tous les comptes</option>` + state.accounts.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
+    sel.value = state.accounts.some(a => a.id === cur) ? cur : 'all';
+    const f = sel.value;
+    const list = state.movements
+      .filter(m => f === 'all' || m.accountId === f || m.toAccountId === f)
+      .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+    const el = $('#history');
+    if (!list.length) { el.innerHTML = '<div class="empty">Aucun mouvement pour l\'instant.</div>'; $('#hist-more').hidden = true; return; }
+    el.innerHTML = list.slice(0, historyLimit).map(m => {
+      let amt, cls, where;
+      if (m.type === 'transfer') {
+        where = `${accName(m.accountId)} → ${accName(m.toAccountId)}`;
+        if (f === 'all') { amt = money(m.amount); cls = ''; }
+        else { const v = m.toAccountId === f ? m.amount : -m.amount; amt = signed(v); cls = v > 0 ? 'pos' : 'neg'; }
+      } else {
+        where = accName(m.accountId);
+        const v = m.type === 'in' ? m.amount : -m.amount; amt = signed(v); cls = v > 0 ? 'pos' : 'neg';
+      }
+      const a = acc(m.accountId);
+      return `<div class="item">
+        <span class="dot" style="--acc:${esc(a?.color || 'var(--primary)')}"></span>
+        <div class="main"><div class="title">${esc(m.label || (m.type === 'transfer' ? 'Virement' : '—'))}</div>
+          <div class="meta">${fmtDate(m.date)} · ${esc(where)}${m.category ? ' · ' + esc(m.category) : ''}</div></div>
+        <div class="amt ${cls}">${amt}</div>
+        <button class="icon-btn" data-action="move-delete" data-id="${esc(m.id)}" aria-label="Supprimer">🗑</button>
+      </div>`;
+    }).join('');
+    $('#hist-more').hidden = list.length <= historyLimit;
+  }
+
+  function renderDashboard() {
+    const key = monthKey();
+    let tb = 0, tp = 0, tc = 0;
+    const rows = state.accounts.map(a => {
+      const b = balance(a.id), p = provisioned(a.id), c = chargesDue(a.id, key), r = b - p - c;
+      tb += b; tp += p; tc += c;
+      const sub = [`Solde ${money(b)}`]; if (p) sub.push(`provisions −${money(p)}`); if (c) sub.push(`charges à venir −${money(c)}`);
+      return `<div class="item"><span class="dot" style="--acc:${esc(a.color)}"></span>
+        <div class="main"><div class="title">${esc(a.name)}</div><div class="meta">${esc(sub.join(' · '))}</div></div>
+        <div class="amt ${r < 0 ? 'neg' : 'pos'}">${money(r)}</div></div>`;
+    }).join('');
+    const total = tb - tp - tc;
+    const { inc, out } = monthFlows(key);
+    $('#dashboard').innerHTML = `
+      <div class="dash-total">
+        <div class="k">Reste réellement disponible (tous comptes)</div>
+        <div class="v">${money(total)}</div>
+        <div class="s"><span>Soldes ${money(tb)}</span><span>Provisions −${money(tp)}</span><span>Charges à venir ce mois −${money(tc)}</span></div>
+      </div>
+      <div class="list">${rows}</div>
+      <div class="dash-month">
+        <div class="stat"><div class="k">Entrées ${esc(monthLabel(key))}</div><div class="v pos">${money(inc)}</div></div>
+        <div class="stat"><div class="k">Sorties ${esc(monthLabel(key))}</div><div class="v neg">${money(out)}</div></div>
+        <div class="stat"><div class="k">Solde du mois</div><div class="v ${inc - out < 0 ? 'neg' : 'pos'}">${signed(inc - out)}</div></div>
+      </div>`;
+  }
+
+  function renderDatalists() {
+    const labels = [...new Set(state.movements.map(m => m.label).filter(Boolean))].slice(-50);
+    const cats = [...new Set([...DEFAULT_CATEGORIES, ...state.movements.map(m => m.category).filter(Boolean)])];
+    $('#labels').innerHTML = labels.map(l => `<option value="${esc(l)}">`).join('');
+    $('#categories').innerHTML = cats.map(c => `<option value="${esc(c)}">`).join('');
+  }
+
+  function fillAccountSelect(select, selected) {
+    select.innerHTML = state.accounts.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
+    if (selected) select.value = selected;
+  }
+
+  // ---------- dialogues ----------
+  function openDialog(dlg, onClose) {
+    const form = dlg.querySelector('form');
+    const handler = () => {
+      dlg.removeEventListener('close', handler);
+      if (dlg.returnValue && dlg.returnValue !== 'cancel') onClose(dlg.returnValue, Object.fromEntries(new FormData(form)));
+    };
+    dlg.returnValue = '';
+    dlg.addEventListener('close', handler);
+    dlg.showModal();
+  }
+
+  function setOnly(dlg, mode) {
+    dlg.querySelectorAll('[data-only]').forEach(el => {
+      const show = el.dataset.only === mode;
+      el.hidden = !show;
+      el.querySelectorAll('input,select').forEach(i => { i.disabled = !show; });
+    });
+  }
+
+  function openMove(type, accountId) {
+    const dlg = $('#dlg-move'); const f = $('#form-move'); f.reset();
+    f.type.value = type;
+    $('#move-title').textContent = type === 'in' ? 'Alimenter un compte' : type === 'out' ? 'Retirer d\'un compte' : 'Virement entre comptes';
+    fillAccountSelect(f.accountId, accountId || (type === 'transfer' ? 'lcl' : undefined));
+    fillAccountSelect(f.toAccountId, type === 'transfer' ? (state.accounts.find(a => a.id !== f.accountId.value)?.id) : undefined);
+    f.label.required = type !== 'transfer';
+    f.date.value = today();
+    setOnly(dlg, type === 'transfer' ? 'transfer' : 'none');
+    openDialog(dlg, (rv, d) => {
+      const amount = num(d.amount);
+      if (amount <= 0) return toast('Montant invalide');
+      if (type === 'transfer' && d.accountId === d.toAccountId) return toast('Choisissez deux comptes différents');
+      state.movements.push({
+        id: uid(), date: d.date || today(), type, accountId: d.accountId,
+        toAccountId: type === 'transfer' ? d.toAccountId : undefined,
+        amount, label: (d.label || '').trim() || (type === 'transfer' ? 'Virement' : ''), category: (d.category || '').trim(),
+      });
+      save(); toast('Mouvement enregistré');
+    });
+  }
+
+  function openProvision(id) {
+    const dlg = $('#dlg-prov'); const f = $('#form-prov'); f.reset();
+    const p = id ? state.provisions.find(x => x.id === id) : null;
+    fillAccountSelect(f.accountId, p?.accountId || 'lcl');
+    f.id.value = p?.id || ''; f.name.value = p?.name || ''; f.target.value = p?.target || ''; f.due.value = p?.due || '';
+    setOnly(dlg, p ? 'edit' : 'new');
+    openDialog(dlg, (rv, d) => {
+      if (rv === 'delete') {
+        if (!confirm(`Supprimer la provision « ${p.name} » ? Les ${money(p.saved)} redeviennent disponibles.`)) return;
+        state.provisions = state.provisions.filter(x => x.id !== id); save(); return;
+      }
+      if (!d.name.trim()) return;
+      if (p) Object.assign(p, { name: d.name.trim(), accountId: d.accountId, target: num(d.target), due: d.due || '' });
+      else state.provisions.push({ id: uid(), name: d.name.trim(), accountId: d.accountId, target: num(d.target), saved: 0, due: d.due || '' });
+      save();
+    });
+  }
+
+  function openProvOp(id, op) {
+    const p = state.provisions.find(x => x.id === id); if (!p) return;
+    const dlg = $('#dlg-provop'); const f = $('#form-provop'); f.reset();
+    f.id.value = id; f.op.value = op;
+    const titles = { add: `Mettre de côté : ${p.name}`, spend: `Utiliser : ${p.name}`, release: `Libérer : ${p.name}` };
+    const hints = {
+      add: `L'argent reste sur ${accName(p.accountId)} mais sort du disponible. Disponible actuel : ${money(balance(p.accountId) - provisioned(p.accountId))}.`,
+      spend: `Enregistre une sortie sur ${accName(p.accountId)} payée avec la provision (${money(p.saved)} mis de côté).`,
+      release: `Remet de l'argent de la provision dans le disponible, sans dépense (${money(p.saved)} mis de côté).`,
+    };
+    $('#provop-title').textContent = titles[op]; $('#provop-hint').textContent = hints[op];
+    if (op === 'add' && p.target > p.saved) f.amount.value = Math.round((p.target - p.saved) * 100) / 100;
+    if (op !== 'add') f.amount.value = p.saved || '';
+    f.label.value = op === 'spend' ? p.name : '';
+    setOnly(dlg, op);
+    openDialog(dlg, (rv, d) => {
+      const amount = num(d.amount); if (amount <= 0) return toast('Montant invalide');
+      if (op === 'add') p.saved = num(p.saved + amount);
+      else {
+        if (amount > p.saved + 0.001) return toast(`Il n'y a que ${money(p.saved)} dans cette provision`);
+        p.saved = num(p.saved - amount);
+        if (op === 'spend') state.movements.push({ id: uid(), date: today(), type: 'out', accountId: p.accountId, amount, label: (d.label || p.name).trim(), category: 'Provision' });
+      }
+      save(); toast(op === 'add' ? 'Mis de côté' : op === 'spend' ? 'Dépense payée par la provision' : 'Provision libérée');
+    });
+  }
+
+  function openCharge(id) {
+    const dlg = $('#dlg-charge'); const f = $('#form-charge'); f.reset();
+    const c = id ? state.charges.find(x => x.id === id) : null;
+    fillAccountSelect(f.accountId, c?.accountId || 'bourso');
+    f.id.value = c?.id || ''; f.label.value = c?.label || ''; f.amount.value = c?.amount ?? '';
+    setOnly(dlg, c ? 'edit' : 'new');
+    openDialog(dlg, (rv, d) => {
+      if (rv === 'delete') { state.charges = state.charges.filter(x => x.id !== id); save(); return; }
+      if (c) Object.assign(c, { label: d.label.trim(), amount: num(d.amount), accountId: d.accountId });
+      else state.charges.push({ id: uid(), label: d.label.trim(), amount: num(d.amount), accountId: d.accountId, paid: {} });
+      save();
+    });
+  }
+
+  function payCharge(id) {
+    const c = state.charges.find(x => x.id === id); if (!c) return;
+    const key = monthKey(); const mid = uid();
+    state.movements.push({ id: mid, date: today(), type: 'out', accountId: c.accountId, amount: c.amount, label: c.label, category: 'Charge mensuelle' });
+    c.paid[key] = mid; save(); toast(`${c.label} payé`);
+  }
+  function unpayCharge(id) {
+    const c = state.charges.find(x => x.id === id); if (!c) return;
+    const key = monthKey(); const mid = c.paid[key];
+    state.movements = state.movements.filter(m => m.id !== mid);
+    delete c.paid[key]; save();
+  }
+
+  function deleteMovement(id) {
+    const m = state.movements.find(x => x.id === id); if (!m) return;
+    if (!confirm(`Supprimer « ${m.label || 'Virement'} » (${money(m.amount)}) ?`)) return;
+    state.movements = state.movements.filter(x => x.id !== id);
+    for (const c of state.charges) for (const k of Object.keys(c.paid)) if (c.paid[k] === id) delete c.paid[k];
+    save();
+  }
+
+  function openMenu() {
+    const dlg = $('#dlg-menu');
+    $('#acc-settings').innerHTML = state.accounts.map(a => `<div class="acc-set">
+        <label>Nom<input name="name_${esc(a.id)}" value="${esc(a.name)}" maxlength="30" required></label>
+        <label>Solde de départ (€)<input name="initial_${esc(a.id)}" type="number" step="0.01" inputmode="decimal" value="${a.initial}"></label>
+        <label style="grid-column:1/-1">Usage<input name="role_${esc(a.id)}" value="${esc(a.role)}" maxlength="50"></label>
+      </div>`).join('');
+    openDialog(dlg, (rv, d) => {
+      for (const a of state.accounts) {
+        a.name = (d['name_' + a.id] || a.name).trim();
+        a.role = (d['role_' + a.id] ?? a.role).trim();
+        a.initial = num(d['initial_' + a.id]);
+      }
+      save(); toast('Paramètres enregistrés');
+    });
+  }
+
+  // ---------- sauvegarde ----------
+  function download(name, text, type) {
+    const blob = new Blob([text], { type });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  function exportJson() {
+    download(`mesdepenses-sauvegarde-${today()}.json`, JSON.stringify(state, null, 2), 'application/json');
+    toast('Sauvegarde exportée');
+  }
+  async function importJson(file) {
+    try {
+      const data = JSON.parse(await file.text());
+      if (!data || !Array.isArray(data.accounts)) throw new Error('format');
+      if (!confirm('Remplacer toutes les données actuelles par cette sauvegarde ?')) return;
+      state = normalize(data); save(); toast('Sauvegarde importée');
+    } catch (e) { toast('Fichier de sauvegarde invalide'); }
+  }
+
+  // Import Excel : lit la feuille la plus récente « MAJ … » et reprend
+  // les « Dépenses mensuelles » (col. A/C) comme charges, et les montants
+  // négatifs de la colonne « Dettes » (G/H) comme provisions à constituer.
+  // Le fichier est lu dans le navigateur, rien n'est envoyé.
+  function loadSheetJs() {
+    if (window.XLSX) return Promise.resolve(window.XLSX);
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+      s.onload = () => resolve(window.XLSX); s.onerror = () => reject(new Error('Lecteur Excel indisponible (connexion requise)'));
+      document.head.appendChild(s);
+    });
+  }
+  function guessAccount(label) {
+    const l = label.toLowerCase();
+    if (/cr[ée]dit|voiture|immo/.test(l)) return 'bourso';
+    if (/lcl|imp[oô]t|pension|assurance|copro/.test(l)) return 'lcl';
+    return 'revolut';
+  }
+  async function importXlsx(file) {
+    try {
+      const XLSX = await loadSheetJs();
+      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+      const name = wb.SheetNames.find(n => /^MAJ/i.test(n)) || wb.SheetNames[0];
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: null });
+      const charges = [], provs = [];
+      for (let i = 1; i < rows.length; i++) {
+        const r = rows[i] || [];
+        const la = typeof r[0] === 'string' ? r[0].trim() : '';
+        if (/^reste/i.test(la)) break;
+        if (la && typeof r[2] === 'number' && r[2] > 0) charges.push({ label: la, amount: num(r[2]) });
+      }
+      for (let i = 1; i < rows.length; i++) {
+        const r = rows[i] || [];
+        const lg = typeof r[6] === 'string' ? r[6].trim() : '';
+        if (lg && typeof r[7] === 'number' && r[7] < 0) provs.push({ name: lg, target: num(-r[7]) });
+      }
+      if (!charges.length && !provs.length) return toast('Aucune donnée reconnue dans ce fichier');
+      const msg = `Feuille « ${name} » :\n• ${charges.length} charge(s) mensuelle(s)\n• ${provs.length} provision(s) à constituer\n\nLes ajouter ? (les éléments déjà présents avec le même nom sont ignorés)`;
+      if (!confirm(msg)) return;
+      const haveC = new Set(state.charges.map(c => c.label.toLowerCase()));
+      const haveP = new Set(state.provisions.map(p => p.name.toLowerCase()));
+      for (const c of charges) if (!haveC.has(c.label.toLowerCase())) state.charges.push({ id: uid(), ...c, accountId: guessAccount(c.label), paid: {} });
+      for (const p of provs) if (!haveP.has(p.name.toLowerCase())) state.provisions.push({ id: uid(), ...p, accountId: 'lcl', saved: 0, due: '' });
+      save(); toast('Import Excel terminé : vérifiez les comptes associés');
+    } catch (e) { toast(e.message || 'Import Excel impossible'); }
+  }
+
+  // ---------- événements ----------
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-action]'); if (!b) return;
+    const { action, acc: accId, id } = b.dataset;
+    switch (action) {
+      case 'in': case 'out': return openMove(action, accId);
+      case 'transfer': return openMove('transfer');
+      case 'new-provision': return openProvision();
+      case 'prov-edit': return openProvision(id);
+      case 'prov-add': return openProvOp(id, 'add');
+      case 'prov-spend': return openProvOp(id, 'spend');
+      case 'prov-release': return openProvOp(id, 'release');
+      case 'new-charge': return openCharge();
+      case 'charge-edit': return openCharge(id);
+      case 'charge-pay': return payCharge(id);
+      case 'charge-unpay': return unpayCharge(id);
+      case 'move-delete': return deleteMovement(id);
+      case 'export': return exportJson();
+      case 'import': return $('#file-json').click();
+      case 'import-xlsx': return $('#file-xlsx').click();
+      case 'reset':
+        if (confirm('Effacer toutes les données de cet appareil ? Pensez à exporter une sauvegarde avant.')) {
+          state = blankState(); $('#dlg-menu').close('cancel'); save(); toast('Données effacées');
+        }
+        return;
+    }
+  });
+  $('#btn-menu').addEventListener('click', openMenu);
+  $('#hist-filter').addEventListener('change', () => { historyLimit = HISTORY_PAGE; renderHistory(); });
+  $('#hist-more').addEventListener('click', () => { historyLimit += HISTORY_PAGE; renderHistory(); });
+  $('#file-json').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) { $('#dlg-menu').close('cancel'); importJson(f); } });
+  $('#file-xlsx').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) { $('#dlg-menu').close('cancel'); importXlsx(f); } });
+
+  // Synchronise si l'app est ouverte dans deux onglets
+  window.addEventListener('storage', e => { if (e.key === STORAGE_KEY) { state = load(); render(); } });
+
+  // ---------- PWA (site web uniquement ; inutile dans l'APK) ----------
+  const isNativeApp = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  if (!isNativeApp && 'serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+  let deferredPrompt = null;
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; $('#btn-install').hidden = false; });
+  $('#btn-install').addEventListener('click', async () => {
+    if (!deferredPrompt) return; deferredPrompt.prompt(); await deferredPrompt.userChoice; deferredPrompt = null; $('#btn-install').hidden = true;
+  });
+
+  render();
+})();

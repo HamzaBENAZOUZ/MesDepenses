@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mes Dépenses</title>
+  <meta name="description" content="Équilibre de mes comptes : LCL, Boursobank, Revolut. Données stockées uniquement sur cet appareil.">
+  <meta name="theme-color" content="#0f766e">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1>Mes Dépenses</h1>
+      <p class="sub">Données stockées uniquement sur cet appareil</p>
+    </div>
+    <div class="top-actions">
+      <button id="btn-install" class="btn ghost" hidden>Installer</button>
+      <button id="btn-menu" class="btn ghost" aria-label="Paramètres">⚙︎</button>
+    </div>
+  </header>
+
+  <main>
+    <section aria-labelledby="h-comptes">
+      <div class="section-head">
+        <h2 id="h-comptes">Comptes</h2>
+        <button class="btn small" data-action="transfer">⇄ Virement</button>
+      </div>
+      <div id="accounts" class="grid accounts"></div>
+    </section>
+
+    <section aria-labelledby="h-prov">
+      <div class="section-head">
+        <h2 id="h-prov">Provisions</h2>
+        <button class="btn small" data-action="new-provision">+ Provision</button>
+      </div>
+      <p class="hint">Argent mis de côté pour un besoin (impôts, vacances…). Il reste sur le compte mais n'est plus compté comme disponible.</p>
+      <div id="provisions" class="list"></div>
+    </section>
+
+    <section aria-labelledby="h-charges">
+      <div class="section-head">
+        <h2 id="h-charges">Charges mensuelles</h2>
+        <button class="btn small" data-action="new-charge">+ Charge</button>
+      </div>
+      <p class="hint">Prélèvements récurrents. « Payer » enregistre la sortie pour le mois en cours.</p>
+      <div id="charges" class="list"></div>
+    </section>
+
+    <section aria-labelledby="h-hist">
+      <div class="section-head">
+        <h2 id="h-hist">Historique</h2>
+        <select id="hist-filter" aria-label="Filtrer par compte"></select>
+      </div>
+      <div id="history" class="list"></div>
+      <button id="hist-more" class="btn ghost full" hidden>Voir plus</button>
+    </section>
+
+    <section aria-labelledby="h-dash" class="dashboard">
+      <h2 id="h-dash">Ce qu'il me reste</h2>
+      <div id="dashboard"></div>
+    </section>
+  </main>
+
+  <!-- Mouvement : alimenter / retirer / virement -->
+  <dialog id="dlg-move">
+    <form method="dialog" id="form-move">
+      <h3 id="move-title">Mouvement</h3>
+      <input type="hidden" name="type">
+      <label>Compte
+        <select name="accountId" required></select>
+      </label>
+      <label data-only="transfer">Vers le compte
+        <select name="toAccountId"></select>
+      </label>
+      <label>Montant (€)
+        <input name="amount" type="number" inputmode="decimal" step="0.01" min="0.01" required>
+      </label>
+      <label>Motif
+        <input name="label" type="text" list="labels" placeholder="Ex. salaire, courses, crédit immo…" required maxlength="80">
+      </label>
+      <label>Catégorie
+        <input name="category" type="text" list="categories" placeholder="Facultatif" maxlength="40">
+      </label>
+      <label>Date
+        <input name="date" type="date" required>
+      </label>
+      <div class="actions">
+        <button value="cancel" formnovalidate class="btn ghost">Annuler</button>
+        <button value="ok" class="btn primary">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Provision -->
+  <dialog id="dlg-prov">
+    <form method="dialog" id="form-prov">
+      <h3>Provision</h3>
+      <input type="hidden" name="id">
+      <label>Nom
+        <input name="name" type="text" required maxlength="60" placeholder="Ex. Impôts fin d'année">
+      </label>
+      <label>Compte
+        <select name="accountId" required></select>
+      </label>
+      <label>Objectif (€)
+        <input name="target" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Facultatif">
+      </label>
+      <label>Échéance
+        <input name="due" type="date">
+      </label>
+      <div class="actions">
+        <button value="delete" formnovalidate class="btn danger" data-only="edit">Supprimer</button>
+        <button value="cancel" formnovalidate class="btn ghost">Annuler</button>
+        <button value="ok" class="btn primary">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Opération sur provision -->
+  <dialog id="dlg-provop">
+    <form method="dialog" id="form-provop">
+      <h3 id="provop-title"></h3>
+      <p class="hint" id="provop-hint"></p>
+      <input type="hidden" name="id">
+      <input type="hidden" name="op">
+      <label>Montant (€)
+        <input name="amount" type="number" inputmode="decimal" step="0.01" min="0.01" required>
+      </label>
+      <label data-only="spend">Motif
+        <input name="label" type="text" maxlength="80">
+      </label>
+      <div class="actions">
+        <button value="cancel" formnovalidate class="btn ghost">Annuler</button>
+        <button value="ok" class="btn primary">Valider</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Charge mensuelle -->
+  <dialog id="dlg-charge">
+    <form method="dialog" id="form-charge">
+      <h3>Charge mensuelle</h3>
+      <input type="hidden" name="id">
+      <label>Libellé
+        <input name="label" type="text" required maxlength="60" placeholder="Ex. Crédit voiture">
+      </label>
+      <label>Montant (€)
+        <input name="amount" type="number" inputmode="decimal" step="0.01" min="0" required>
+      </label>
+      <label>Compte prélevé
+        <select name="accountId" required></select>
+      </label>
+      <div class="actions">
+        <button value="delete" formnovalidate class="btn danger" data-only="edit">Supprimer</button>
+        <button value="cancel" formnovalidate class="btn ghost">Annuler</button>
+        <button value="ok" class="btn primary">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Paramètres -->
+  <dialog id="dlg-menu">
+    <form method="dialog" id="form-menu">
+      <h3>Paramètres</h3>
+      <fieldset>
+        <legend>Comptes</legend>
+        <div id="acc-settings"></div>
+        <p class="hint">Le solde de départ est le solde réel du compte au moment où vous commencez à suivre.</p>
+      </fieldset>
+      <fieldset>
+        <legend>Sauvegarde</legend>
+        <p class="hint">Les données ne quittent jamais cet appareil. Exportez régulièrement un fichier de sauvegarde.</p>
+        <div class="stack">
+          <button type="button" class="btn" data-action="export">Exporter (JSON)</button>
+          <button type="button" class="btn" data-action="import">Importer une sauvegarde</button>
+          <button type="button" class="btn" data-action="import-xlsx">Importer mon fichier Excel</button>
+          <button type="button" class="btn danger" data-action="reset">Tout effacer</button>
+        </div>
+        <input type="file" id="file-json" accept="application/json,.json" hidden>
+        <input type="file" id="file-xlsx" accept=".xlsx,.xls" hidden>
+      </fieldset>
+      <div class="actions">
+        <button value="cancel" formnovalidate class="btn ghost">Fermer</button>
+        <button value="ok" class="btn primary">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <datalist id="labels"></datalist>
+  <datalist id="categories"></datalist>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

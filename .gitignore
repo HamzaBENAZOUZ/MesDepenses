@@ -1,0 +1,9 @@
+node_modules/
+*.apk
+*.aab
+*.jks
+*.keystore
+.DS_Store
+# Ne jamais committer de vraies données
+*.xlsx
+mesdepenses-sauvegarde-*.json

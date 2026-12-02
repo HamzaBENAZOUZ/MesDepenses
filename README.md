@@ -1,3 +1,71 @@
 # Mes Dépenses
 
-Suivi de l'équilibre de mes comptes.
+Suivi de l'équilibre de mes comptes (LCL, Boursobank, Revolut), en **site web** et en **application Android (APK)**.
+
+**Les données restent sur l'appareil.** Il n'y a aucun serveur : tout est enregistré dans le stockage local du navigateur ou de l'application. Ce dépôt ne contient que le code, jamais de chiffres personnels.
+
+## Fonctionnalités
+
+- **3 comptes** : LCL (salaire, dividendes), Boursobank (crédit immo, voiture), Revolut (quotidien). Noms, usages et soldes de départ modifiables dans ⚙︎.
+- **Alimenter / Retirer** sur chaque compte, avec un motif et une catégorie. **Virement** entre comptes.
+- **Provisions** : enveloppes mises de côté (impôts, vacances…) avec objectif et échéance. L'argent reste sur le compte mais n'est plus compté comme disponible. « Utiliser » enregistre la dépense payée par la provision, « Libérer » la remet dans le disponible.
+- **Charges mensuelles** : prélèvements récurrents, bouton « Payer » pour le mois en cours.
+- **Dashboard « Ce qu'il me reste »** en bas : par compte et au total, solde moins provisions moins charges restant à payer ce mois, plus les entrées / sorties du mois.
+- **Sauvegarde** : export / import d'un fichier JSON. **Import de votre fichier Excel** d'équilibre : les « Dépenses mensuelles » deviennent des charges et les montants négatifs de « Dettes » des provisions à constituer. Le fichier est lu localement (la librairie de lecture Excel est téléchargée à ce moment-là).
+
+## Site web (GitHub Pages)
+
+1. Ouvrir **Settings → Pages** du dépôt.
+2. *Source* : **Deploy from a branch**.
+3. *Branch* : **main**, dossier **/docs**, puis **Save**.
+4. Le site est en ligne après une minute environ à l'adresse `https://hamzabenazouz.github.io/MesDepenses/`.
+
+Le site est aussi une PWA : sur Android, Chrome propose « Installer l'application », et il fonctionne hors ligne.
+
+> Les données du site et celles de l'APK sont séparées (chaque appli a son propre stockage). Pour passer de l'un à l'autre : ⚙︎ → Exporter, puis Importer de l'autre côté.
+
+## Application Android (APK)
+
+L'APK est construite automatiquement par GitHub Actions (workflow **APK Android**) avec [Capacitor](https://capacitorjs.com/), à partir du même code que le site (`docs/`).
+
+- À chaque modification sur `main`, une **release** est publiée avec `MesDepenses.apk` : onglet **Releases** du dépôt.
+- Sur le téléphone : télécharger `MesDepenses.apk`, l'ouvrir, autoriser « Installer des applications inconnues » pour le navigateur si Android le demande.
+
+### Signature (recommandé, à faire une fois)
+
+Sans configuration, l'APK est signée avec une clé de debug différente à chaque build : Android refuse alors d'installer la nouvelle version par-dessus l'ancienne, et il faut désinstaller (ce qui **efface les données** : exportez d'abord). Pour des mises à jour sans perte, créez une clé une fois :
+
+```bash
+keytool -genkeypair -v -keystore mesdepenses.jks -alias mesdepenses \
+  -keyalg RSA -keysize 2048 -validity 10000
+base64 -w0 mesdepenses.jks   # sur macOS : base64 -i mesdepenses.jks
+```
+
+Puis dans **Settings → Secrets and variables → Actions**, ajoutez :
+
+| Secret | Valeur |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | le texte base64 produit ci-dessus |
+| `ANDROID_KEYSTORE_PASSWORD` | le mot de passe du keystore |
+| `ANDROID_KEY_ALIAS` | `mesdepenses` |
+| `ANDROID_KEY_PASSWORD` | le mot de passe de la clé (souvent le même) |
+
+Gardez `mesdepenses.jks` en lieu sûr et ne le committez jamais.
+
+### Construire en local (facultatif)
+
+```bash
+npm ci
+npx cap sync android
+cd android && ./gradlew assembleDebug   # nécessite Android Studio / SDK
+```
+
+## Structure
+
+```
+docs/                 le site (HTML/CSS/JS sans dépendance), servi par GitHub Pages
+android/              projet Android généré par Capacitor
+assets/               icônes source de l'application
+capacitor.config.json
+.github/workflows/    build de l'APK
+```

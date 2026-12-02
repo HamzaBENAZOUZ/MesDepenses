@@ -1,0 +1,8 @@
+{
+  "appId": "io.github.hamzabenazouz.mesdepenses",
+  "appName": "Mes Dépenses",
+  "webDir": "docs",
+  "android": {
+    "allowMixedContent": false
+  }
+}
