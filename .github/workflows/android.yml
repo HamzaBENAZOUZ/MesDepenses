@@ -104,7 +104,10 @@ jobs:
           NOTES="APK Android : téléchargez MesDepenses.apk sur votre téléphone puis ouvrez-le pour l'installer. Les versions déjà installées se mettent à jour toutes seules.
 
           <!-- meta {\"version\":\"$VERSION_NAME\",\"nativeHash\":\"$NATIVE_HASH\",\"sha256\":\"$WWW_SHA256\",\"apkSha256\":\"$APK_SHA256\"} -->"
-          gh release create "$TAG" "$RUNNER_TEMP/MesDepenses.apk" "$RUNNER_TEMP/www.zip" \
+          # update.json : lu par l'appli via github.com (pas de limite de l'API GitHub)
+          printf '{"version":"%s","nativeHash":"%s","sha256":"%s","apkSha256":"%s"}\n' \
+            "$VERSION_NAME" "$NATIVE_HASH" "$WWW_SHA256" "$APK_SHA256" > "$RUNNER_TEMP/update.json"
+          gh release create "$TAG" "$RUNNER_TEMP/MesDepenses.apk" "$RUNNER_TEMP/www.zip" "$RUNNER_TEMP/update.json" \
             --title "Mes Dépenses $TAG" \
             --notes "$NOTES" \
             --latest

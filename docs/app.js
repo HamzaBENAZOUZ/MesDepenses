@@ -1273,29 +1273,50 @@
     if (P && typeof P[method] === 'function') return P[method](opts || {});
     return Cap.nativePromise('ApkInstaller', method, opts || {});
   }
+  // Dernière release : d'abord update.json servi par github.com (lu en natif, sans
+  // la limite de 60 requêtes/heure de l'API GitHub, souvent atteinte en 4G où
+  // beaucoup d'abonnés partagent la même adresse), sinon l'API en secours.
+  async function latestRelease() {
+    const Http = Cap.Plugins && Cap.Plugins.CapacitorHttp;
+    if (Http && Http.get) {
+      try {
+        const r = await Http.get({ url: `https://github.com/${REPO}/releases/latest/download/update.json?t=${Date.now()}`, headers: { 'Cache-Control': 'no-cache' }, responseType: 'text' });
+        if (r.status === 200) {
+          const meta = typeof r.data === 'string' ? JSON.parse(r.data) : r.data;
+          if (meta && meta.version) {
+            const base = `https://github.com/${REPO}/releases/download/v${meta.version}/`;
+            return { meta, asset: name => ({ name, browser_download_url: base + name }) };
+          }
+        }
+      } catch (e) { /* on passe à l'API */ }
+    }
+    const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { cache: 'no-store', headers: { Accept: 'application/vnd.github+json' } });
+    if (!res.ok) throw new Error(res.status === 403 || res.status === 429 ? 'GitHub limite les vérifications, réessaie dans une heure' : `GitHub injoignable (${res.status})`);
+    const rel = await res.json();
+    const m = /<!--\s*meta\s*(\{[\s\S]*?\})\s*-->/.exec(rel.body || '');
+    const meta = m ? JSON.parse(m[1]) : { version: String(rel.tag_name || '').replace(/^v/, '') };
+    return { meta: m ? meta : { ...meta, noMeta: true }, asset: name => (rel.assets || []).find(a => a.name === name) };
+  }
   async function checkUpdate(manual) {
     if (!isNative || upd.busy) return;
     if (!manual && Date.now() - upd.checkedAt < 3600e3) return;
     upd.busy = true; upd.checkedAt = Date.now();
     try {
-      const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { cache: 'no-store', headers: { Accept: 'application/vnd.github+json' } });
-      if (!res.ok) throw new Error('GitHub injoignable');
-      const rel = await res.json();
-      const m = /<!--\s*meta\s*(\{[\s\S]*?\})\s*-->/.exec(rel.body || '');
-      const meta = m ? JSON.parse(m[1]) : null;
-      const asset = name => (rel.assets || []).find(a => a.name === name);
-      const latest = (meta && meta.version) || String(rel.tag_name || '').replace(/^v/, '');
+      if (manual) toast('Recherche d\'une mise à jour…');
+      const { meta, asset } = await latestRelease();
+      const latest = meta && meta.version;
       if (!latest || verNum(latest) <= verNum(upd.current)) {
         if (manual) toast(`Vous avez la dernière version (${upd.current})`);
         return;
       }
       let myNative = null; try { myNative = localStorage.getItem(NATIVE_HASH_KEY); } catch (e) { /* ignore */ }
       const apk = asset('MesDepenses.apk'); const zip = asset('www.zip');
-      if (!meta || !zip || (myNative && meta.nativeHash !== myNative)) {
+      if (meta.noMeta || !zip || (myNative && meta.nativeHash !== myNative)) {
         if (apk) await nativeUpdate(latest, apk.browser_download_url, meta && meta.apkSha256, manual);
         return;
       }
       if (!(upd.pending && upd.pending.version === latest)) {
+        if (manual) toast(`Téléchargement de la version ${latest}…`);
         const bundle = await updater('download', { url: zip.browser_download_url, version: latest, checksum: meta.sha256 || undefined });
         await updater('next', { id: bundle.id });
         upd.pending = bundle;
