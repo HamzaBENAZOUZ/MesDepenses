@@ -10,6 +10,7 @@
   --pos: #15803d;
   --neg: #b91c1c;
   --warn: #b45309;
+  --out: #c2410c;
   --lcl: #1f368b;
   --bourso: #d6006f;
   --revolut: #24282e;
@@ -30,6 +31,7 @@
     --pos: #4ade80;
     --neg: #f87171;
     --warn: #fbbf24;
+    --out: #fb923c;
     --lcl: #7f97f0;
     --bourso: #ff5aa8;
     --revolut: #cbd5e1;
@@ -98,6 +100,7 @@ section { margin-top: 22px; }
 .pos { color: var(--pos); }
 .neg { color: var(--neg); }
 .warn { color: var(--warn); }
+.out { color: var(--out); }
 
 .prov .bar { height: 6px; background: var(--surface-2); border-radius: 3px; margin-top: 6px; overflow: hidden; }
 .prov .bar > span { display: block; height: 100%; background: var(--primary); }

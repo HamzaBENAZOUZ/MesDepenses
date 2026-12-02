@@ -105,7 +105,9 @@
   function monthKey(date) { return (date || today()).slice(0, 7); }
   const eur = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
   function money(n) { return eur.format(n); }
-  function signed(n) { return (n > 0 ? '+' : '') + eur.format(n); }
+  function signed(n) { return n > 0 ? '+' + eur.format(n) : n < 0 ? spent(-n) : eur.format(n); }
+  // Montant de dépense : affiché en orange avec un signe moins devant.
+  function spent(n) { return '−' + eur.format(Math.abs(n)); }
   function fmtDate(d) { const [y, m, j] = d.split('-'); return `${j}/${m}/${y}`; }
   function monthLabel(key) { const [y, m] = key.split('-'); return new Date(+y, +m - 1, 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }); }
   function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
@@ -303,7 +305,7 @@
         return `<div class="item ${paid || skipped || !dueNow ? 'paid' : ''}">
           ${badge(a)}
           <div class="main"><div class="title">${esc(c.label)}</div><div class="meta">${esc(meta.join(' · '))}</div></div>
-          <div class="amt ${c.kind === 'in' ? 'pos' : ''}">${c.kind === 'in' ? '+' : ''}${money(c.amount)}</div>
+          <div class="amt ${c.kind === 'in' ? 'pos' : c.kind === 'out' ? 'out' : ''}">${c.kind === 'in' ? '+' + money(c.amount) : c.kind === 'out' ? spent(c.amount) : money(c.amount)}</div>
           <div class="btns">
             ${btn}
             <button class="icon-btn" data-action="charge-edit" data-id="${esc(c.id)}" aria-label="Modifier">✎</button>
@@ -345,10 +347,10 @@
       if (m.type === 'transfer') {
         where = `${accName(m.accountId)} → ${accName(m.toAccountId)}`;
         if (f === 'all') { amt = money(m.amount); cls = ''; }
-        else { const v = m.toAccountId === f ? m.amount : -m.amount; amt = signed(v); cls = v > 0 ? 'pos' : 'neg'; }
+        else { const v = m.toAccountId === f ? m.amount : -m.amount; amt = signed(v); cls = v > 0 ? 'pos' : 'out'; }
       } else {
         where = accName(m.accountId);
-        const v = m.type === 'in' ? m.amount : -m.amount; amt = signed(v); cls = v > 0 ? 'pos' : 'neg';
+        const v = m.type === 'in' ? m.amount : -m.amount; amt = signed(v); cls = v > 0 ? 'pos' : 'out';
       }
       const a = acc(m.accountId);
       return `<div class="item">
@@ -378,10 +380,10 @@
         if (v > 0) inc += v; else out -= v;
       }
       ti += inc; to += out;
-      return `<tr><td>${esc(a.name)}</td><td class="pos">${money(inc)}</td><td class="neg">${money(out)}</td>
+      return `<tr><td>${esc(a.name)}</td><td class="pos">${money(inc)}</td><td class="out">${out ? spent(out) : money(0)}</td>
         <td class="${inc - out < 0 ? 'neg' : 'pos'}">${signed(inc - out)}</td><td>${money(balanceAt(a.id, end))}</td></tr>`;
     }).join('');
-    const foot = accounts.length > 1 ? `<tfoot><tr><td>Total</td><td>${money(ti)}</td><td>${money(to)}</td><td>${signed(ti - to)}</td><td>${money(accounts.reduce((s, a) => s + balanceAt(a.id, end), 0))}</td></tr></tfoot>` : '';
+    const foot = accounts.length > 1 ? `<tfoot><tr><td>Total</td><td>${money(ti)}</td><td class="out">${to ? spent(to) : money(0)}</td><td>${signed(ti - to)}</td><td>${money(accounts.reduce((s, a) => s + balanceAt(a.id, end), 0))}</td></tr></tfoot>` : '';
     return `<div class="card month-sum">
       <div class="title">Bilan ${esc(monthLabel(key))}</div>
       <div class="scroll"><table class="dash">
@@ -450,7 +452,7 @@
           <span class="when ${x.late ? 'late' : ''}">${fmtDate(x.date).slice(0, 5)}</span>
           <div class="main"><div class="title">${esc(x.c.label)}</div>
             <div class="meta">${x.c.kind === 'transfer' ? esc(`${accName(x.c.accountId)} → ${accName(x.c.toAccountId)}`) : x.c.kind === 'in' ? 'Entrée' : 'Retrait'}${x.c.auto ? ' · ⟳ automatique' : ''}${x.late ? ' · en retard' : ''}</div></div>
-          <div class="amt ${x.v < 0 ? 'neg' : 'pos'}">${signed(x.v)}</div>
+          <div class="amt ${x.v < 0 ? 'out' : 'pos'}">${signed(x.v)}</div>
         </div>`).join('') : '<div class="empty">Aucune opération prévue. Ajoutez-en avec « + Programmer ».</div>'}</div>
       ${provs.length ? `<h4>Provisions sur ce compte</h4><div class="list">${provs.map(x => `<div class="item"><div class="main"><div class="title">${esc(x.name)}</div></div><div class="amt">${money(x.saved)}</div></div>`).join('')}</div>` : ''}
       <button class="btn ghost full" data-action="account-history" data-acc="${esc(a.id)}">Voir tout l'historique de ${esc(a.name)}</button>`;
@@ -532,8 +534,8 @@
       return `<div class="hbar" title="${esc(c)} : ${money(v)} (${Math.round(v / totalOut * 100)} %)${budget ? ' · budget ' + money(budget.limit) : ''}">
         <span class="lbl">${esc(c)}</span>
         <span class="track"><span class="fill" style="width:${Math.max(2, v / max * 100)}%"></span></span>
-        <span class="val">${money(v)}</span></div>`;
-    }).join('')}</div><p class="hint">Total des dépenses : <strong>${money(totalOut)}</strong> (virements entre comptes exclus)</p>`
+        <span class="val out">${spent(v)}</span></div>`;
+    }).join('')}</div><p class="hint">Total des dépenses : <strong class="out">${spent(totalOut)}</strong> (virements entre comptes exclus)</p>`
       : '<div class="empty">Aucune dépense ce mois-ci.</div>';
 
     // 2) Évolution du solde total sur 12 mois (fin de mois)
@@ -725,7 +727,7 @@
       <div class="list">${rows}</div>
       <div class="dash-month">
         <div class="stat"><div class="k">Entrées ${esc(monthLabel(key))}</div><div class="v pos">${money(inc)}</div></div>
-        <div class="stat"><div class="k">Sorties ${esc(monthLabel(key))}</div><div class="v neg">${money(out)}</div></div>
+        <div class="stat"><div class="k">Sorties ${esc(monthLabel(key))}</div><div class="v out">${out ? spent(out) : money(0)}</div></div>
         <div class="stat"><div class="k">Solde du mois</div><div class="v ${inc - out < 0 ? 'neg' : 'pos'}">${signed(inc - out)}</div></div>
       </div>`;
   }
