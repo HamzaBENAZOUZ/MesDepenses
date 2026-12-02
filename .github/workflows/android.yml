@@ -1,0 +1,107 @@
+name: APK Android
+
+on:
+  push:
+    branches: [main]
+    paths: ['docs/**', 'android/**', 'capacitor.config.json', 'package*.json', '.github/workflows/android.yml']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      VERSION_CODE: ${{ github.run_number }}
+      VERSION_NAME: 1.0.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      # Empreinte de la partie native : si elle change, l'appli installée doit
+      # télécharger la nouvelle APK ; sinon une mise à jour du contenu suffit.
+      - name: Décrire la version
+        run: |
+          NATIVE_HASH=$(git ls-files -s android package.json package-lock.json capacitor.config.json | sha256sum | cut -c1-16)
+          echo "NATIVE_HASH=$NATIVE_HASH" >> "$GITHUB_ENV"
+          printf '{"version":"%s","nativeHash":"%s"}\n' "$VERSION_NAME" "$NATIVE_HASH" > docs/build.json
+          cat docs/build.json
+
+      - name: Paquet de mise à jour (www.zip)
+        run: |
+          (cd docs && zip -qr "$RUNNER_TEMP/www.zip" . -x '.nojekyll')
+          echo "WWW_SHA256=$(sha256sum "$RUNNER_TEMP/www.zip" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+
+      - name: Copier le site dans le projet Android
+        run: npx cap sync android
+
+      - name: Préparer la clé de signature (si configurée)
+        id: keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Aucune clé configurée : APK de debug (voir README pour une APK signée)."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Construire l'APK
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
+            ./gradlew --no-daemon assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/MesDepenses.apk"
+          else
+            ./gradlew --no-daemon assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/MesDepenses.apk"
+          fi
+
+      - name: Joindre l'APK au build
+        uses: actions/upload-artifact@v4
+        with:
+          name: MesDepenses-apk
+          path: |
+            ${{ runner.temp }}/MesDepenses.apk
+            ${{ runner.temp }}/www.zip
+
+      - name: Publier la release (branche main)
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v1.0.${{ github.run_number }}"
+          NOTES="APK Android : téléchargez MesDepenses.apk sur votre téléphone puis ouvrez-le pour l'installer. Les versions déjà installées se mettent à jour toutes seules.
+
+          <!-- meta {\"version\":\"$VERSION_NAME\",\"nativeHash\":\"$NATIVE_HASH\",\"sha256\":\"$WWW_SHA256\"} -->"
+          gh release create "$TAG" "$RUNNER_TEMP/MesDepenses.apk" "$RUNNER_TEMP/www.zip" \
+            --title "Mes Dépenses $TAG" \
+            --notes "$NOTES" \
+            --latest

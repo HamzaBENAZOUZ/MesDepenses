@@ -1,0 +1,21 @@
+{
+  "name": "mesdepenses",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Équilibre de mes comptes (LCL, Boursobank, Revolut) - site web et application Android, données 100 % locales.",
+  "scripts": {
+    "android:add": "cap add android",
+    "android:sync": "cap sync android",
+    "android:icons": "capacitor-assets generate --android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.4.3",
+    "@capacitor/core": "^7.4.3",
+    "@capacitor/local-notifications": "^7.0.7",
+    "@capgo/capacitor-updater": "^7.53.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^3.0.5",
+    "@capacitor/cli": "^7.4.3"
+  }
+}
