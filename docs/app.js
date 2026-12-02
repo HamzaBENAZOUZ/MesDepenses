@@ -202,6 +202,13 @@
     return { inc, out };
   }
 
+  // Logo de la banque (comptes par défaut), sinon pastille de couleur
+  const BANK_LOGOS = { lcl: 'icons/banks/lcl.png', bourso: 'icons/banks/bourso.png', revolut: 'icons/banks/revolut.png' };
+  function badge(a, size = '') {
+    if (a && BANK_LOGOS[a.id]) return `<img class="logo ${size}" src="${BANK_LOGOS[a.id]}" alt="" aria-hidden="true">`;
+    return `<span class="dot" style="--acc:${esc(a?.color || 'var(--primary)')}"></span>`;
+  }
+
   // ---------- rendu ----------
   function render() {
     renderAlertBanner(); renderAccounts(); renderProvisions(); renderCharges(); renderAlerts(); renderHistory(); renderDashboard(); renderDatalists();
@@ -211,8 +218,8 @@
     $('#accounts').innerHTML = state.accounts.map(a => {
       const b = balance(a.id), p = provisioned(a.id), avail = b - p;
       return `<article class="card acc" style="--acc:${esc(a.color)}">
-        <div class="name">${esc(a.name)}</div>
-        <div class="role">${esc(a.role)}</div>
+        <div class="acc-head">${badge(a, 'lg')}<div><div class="name">${esc(a.name)}</div>
+        <div class="role">${esc(a.role)}</div></div></div>
         <div class="bal ${b < 0 ? 'neg' : ''}">${money(b)}</div>
         <div class="avail">Disponible : <strong class="${avail < 0 ? 'neg' : ''}">${money(avail)}</strong>${p ? ` · provisions ${money(p)}` : ''}</div>
         <div class="row">
@@ -233,7 +240,7 @@
       if (p.target > 0) meta.push(`objectif ${money(p.target)} (${pct} %)`);
       if (p.due) meta.push(`échéance ${fmtDate(p.due)}`);
       return `<div class="item prov">
-        <span class="dot" style="--acc:${esc(a?.color || 'var(--primary)')}"></span>
+        ${badge(a)}
         <div class="main">
           <div class="title">${esc(p.name)}</div>
           <div class="meta">${esc(meta.join(' · '))}</div>
@@ -271,7 +278,7 @@
         if (paid) btn = `<button class="btn tiny" data-action="charge-unpay" data-id="${esc(c.id)}">Annuler</button>`;
         else if (dueNow) btn = `<button class="btn tiny" data-action="charge-pay" data-id="${esc(c.id)}">${c.toAccountId ? 'Virer' : 'Payer'}${c.auto && !skipped ? ' maintenant' : ''}</button>`;
         return `<div class="item ${paid || skipped || !dueNow ? 'paid' : ''}">
-          <span class="dot" style="--acc:${esc(a?.color || 'var(--primary)')}"></span>
+          ${badge(a)}
           <div class="main"><div class="title">${esc(c.label)}</div><div class="meta">${esc(meta.join(' · '))}</div></div>
           <div class="amt">${money(c.amount)}</div>
           <div class="btns">
@@ -316,7 +323,7 @@
       }
       const a = acc(m.accountId);
       return `<div class="item">
-        <span class="dot" style="--acc:${esc(a?.color || 'var(--primary)')}"></span>
+        ${badge(a)}
         <div class="main"><div class="title">${esc(m.label || (m.type === 'transfer' ? 'Virement' : '—'))}</div>
           <div class="meta">${fmtDate(m.date)} · ${esc(where)}${m.category ? ' · ' + esc(m.category) : ''}</div></div>
         <div class="amt ${cls}">${amt}</div>
@@ -389,7 +396,7 @@
     el.innerHTML = state.alerts.map(al => {
       const a = acc(al.accountId); const v = alertValue(al); const below = v < al.threshold;
       return `<div class="item ${al.enabled ? '' : 'paid'}">
-        <span class="dot" style="--acc:${esc(a?.color || 'var(--primary)')}"></span>
+        ${badge(a)}
         <div class="main"><div class="title">${esc(a ? a.name : '?')} sous ${money(al.threshold)}</div>
           <div class="meta">${al.basis === 'disponible' ? 'Disponible' : 'Solde'} actuel : <span class="${below ? 'neg' : ''}">${money(v)}</span>${al.enabled ? '' : ' · désactivée'}</div></div>
         <div class="btns">
@@ -467,7 +474,7 @@
       tb += b; tp += p; tc += c;
       const sub = [`Solde ${money(b)}`]; if (p) sub.push(`provisions −${money(p)}`);
       if (c > 0) sub.push(`à venir ce mois −${money(c)}`); else if (c < 0) sub.push(`virements à recevoir +${money(-c)}`);
-      return `<div class="item"><span class="dot" style="--acc:${esc(a.color)}"></span>
+      return `<div class="item">${badge(a)}
         <div class="main"><div class="title">${esc(a.name)}</div><div class="meta">${esc(sub.join(' · '))}</div></div>
         <div class="amt ${r < 0 ? 'neg' : 'pos'}">${money(r)}</div></div>`;
     }).join('');

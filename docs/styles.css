@@ -10,9 +10,9 @@
   --pos: #15803d;
   --neg: #b91c1c;
   --warn: #b45309;
-  --lcl: #1d4ed8;
-  --bourso: #db2777;
-  --revolut: #334155;
+  --lcl: #1f368b;
+  --bourso: #d6006f;
+  --revolut: #24282e;
   --radius: 14px;
   --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .08);
   color-scheme: light;
@@ -30,8 +30,8 @@
     --pos: #4ade80;
     --neg: #f87171;
     --warn: #fbbf24;
-    --lcl: #60a5fa;
-    --bourso: #f472b6;
+    --lcl: #7f97f0;
+    --bourso: #ff5aa8;
     --revolut: #cbd5e1;
     --shadow: none;
     color-scheme: dark;
@@ -193,3 +193,7 @@ dialog label.check input { width: 20px; height: 20px; min-height: 0; margin: 0; 
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
 }
 .update-banner .btn { margin-left: auto; }
+
+.logo { width: 24px; height: 24px; border-radius: 6px; object-fit: contain; background: #fff; flex: none; box-shadow: 0 0 0 1px var(--border); }
+.logo.lg { width: 44px; height: 44px; border-radius: 12px; }
+.acc-head { display: flex; align-items: center; gap: 12px; }
