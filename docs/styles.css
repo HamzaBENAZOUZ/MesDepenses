@@ -255,3 +255,8 @@ dialog.sheet .row .btn { flex: 1; }
 .when.late { color: var(--warn); }
 @media (max-width: 420px) { .detail-stats .v { font-size: .9rem; } }
 dialog.sheet .back { position: sticky; top: 0; z-index: 2; box-shadow: 0 0 0 6px var(--surface); }
+
+.avail-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; font-variant-numeric: tabular-nums; }
+.avail-row > div { display: flex; flex-direction: column; }
+.avail-row .k { color: var(--muted); font-size: .8rem; }
+.avail-row strong { font-size: 1.05rem; }

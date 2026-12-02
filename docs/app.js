@@ -234,12 +234,15 @@
 
   function renderAccounts() {
     $('#accounts').innerHTML = state.accounts.map(a => {
-      const b = balance(a.id), p = provisioned(a.id), avail = b - p;
+      const b = balance(a.id), p = provisioned(a.id), avail = b - p, eom = endOfMonthFor(a.id);
       return `<article class="card acc" style="--acc:${esc(a.color)}" data-action="account-open" data-acc="${esc(a.id)}" tabindex="0" role="button" aria-label="Voir le détail du compte ${esc(a.name)}">
         <div class="acc-head">${badge(a, 'lg')}<div><div class="name">${esc(a.name)}</div>
         <div class="role">${esc(a.role)}</div></div></div>
         <div class="bal ${b < 0 ? 'neg' : ''}">${money(b)}</div>
-        <div class="avail">Disponible : <strong class="${avail < 0 ? 'neg' : ''}">${money(avail)}</strong>${p ? ` · provisions ${money(p)}` : ''}</div>
+        <div class="avail-row">
+          <div><span class="k">Disponible</span><strong class="${avail < 0 ? 'neg' : ''}">${money(avail)}</strong></div>
+          <div><span class="k">Fin du mois</span><strong class="${eom < 0 ? 'neg' : ''}">${money(eom)}</strong></div>
+        </div>${p ? `<div class="avail">dont ${money(p)} en provisions</div>` : ''}
         <div class="row">
           <button class="btn in" data-action="in" data-acc="${esc(a.id)}">+ Alimenter</button>
           <button class="btn out" data-action="out" data-acc="${esc(a.id)}">− Retirer</button>
@@ -405,6 +408,11 @@
     }
     return out.sort((x, y) => x.date.localeCompare(y.date));
   }
+  // Solde prévu en fin de mois : solde + opérations programmées restantes du mois
+  function endOfMonthFor(accountId) {
+    const k = monthKey();
+    return balance(accountId) + plannedFor(accountId, 0).filter(x => monthKey(x.date) === k).reduce((s, x) => s + x.v, 0);
+  }
   function openAccount(id) {
     openAccountId = id; renderAccountDetail();
     const dlg = $('#dlg-account');
@@ -418,7 +426,7 @@
     const a = acc(openAccountId); if (!a) return;
     const b = balance(a.id), p = provisioned(a.id);
     const planned = plannedFor(a.id);
-    const after = b + planned.filter(x => monthKey(x.date) === monthKey()).reduce((s, x) => s + x.v, 0);
+    const after = endOfMonthFor(a.id);
     const recent = state.movements.filter(m => m.accountId === a.id || m.toAccountId === a.id)
       .sort((x, y) => y.date.localeCompare(x.date) || y.id.localeCompare(x.id)).slice(0, 10);
     const provs = state.provisions.filter(x => x.accountId === a.id && x.saved > 0);
