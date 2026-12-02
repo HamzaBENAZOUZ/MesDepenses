@@ -24,6 +24,7 @@
   </header>
 
   <main>
+    <div id="alert-banner" class="alert-banner" role="alert" hidden></div>
     <section aria-labelledby="h-comptes">
       <div class="section-head">
         <h2 id="h-comptes">Comptes</h2>
@@ -43,18 +44,32 @@
 
     <section aria-labelledby="h-charges">
       <div class="section-head">
-        <h2 id="h-charges">Charges et retraits réguliers</h2>
-        <button class="btn small" data-action="new-charge">+ Charge</button>
+        <h2 id="h-charges">Mouvements programmés</h2>
+        <button class="btn small" data-action="new-charge">+ Programmer</button>
       </div>
-      <p class="hint">Prélèvements récurrents. Ceux marqués ⟳ automatique sont retirés tout seuls à leur date ; les autres se règlent avec « Payer ».</p>
+      <p class="hint">Retraits et virements réguliers (crédit, épargne, alimentation de Revolut…). Ceux marqués ⟳ automatique passent tout seuls à leur date, dès que l'appli est ouverte ; les autres se règlent avec « Payer ».</p>
       <div id="charges" class="list"></div>
+    </section>
+
+    <section aria-labelledby="h-alerts">
+      <div class="section-head">
+        <h2 id="h-alerts">Alertes</h2>
+        <button class="btn small" data-action="new-alert">+ Alerte</button>
+      </div>
+      <p class="hint">Prévenez-moi quand un compte passe sous un seuil. La vérification se fait à chaque mouvement et à chaque ouverture de l'appli.</p>
+      <button id="btn-notif" class="btn full" data-action="notif" hidden>🔔 Autoriser les notifications</button>
+      <div id="alerts" class="list"></div>
     </section>
 
     <section aria-labelledby="h-hist">
       <div class="section-head">
         <h2 id="h-hist">Historique</h2>
-        <select id="hist-filter" aria-label="Filtrer par compte"></select>
+        <div class="filters">
+          <select id="hist-month" aria-label="Mois"></select>
+          <select id="hist-filter" aria-label="Filtrer par compte"></select>
+        </div>
       </div>
+      <div id="hist-summary"></div>
       <div id="history" class="list"></div>
       <button id="hist-more" class="btn ghost full" hidden>Voir plus</button>
     </section>
@@ -143,7 +158,7 @@
   <!-- Charge mensuelle -->
   <dialog id="dlg-charge">
     <form method="dialog" id="form-charge">
-      <h3>Charge ou retrait régulier</h3>
+      <h3>Mouvement programmé</h3>
       <input type="hidden" name="id">
       <label>Libellé
         <input name="label" type="text" required maxlength="60" placeholder="Ex. Crédit voiture">
@@ -151,8 +166,11 @@
       <label>Montant (€)
         <input name="amount" type="number" inputmode="decimal" step="0.01" min="0" required>
       </label>
-      <label>Compte prélevé
+      <label>Compte débité
         <select name="accountId" required></select>
+      </label>
+      <label>Vers le compte (virement)
+        <select name="toAccountId"></select>
       </label>
       <div class="acc-set">
         <label>Jour du retrait
@@ -171,7 +189,31 @@
       <label>À partir du mois
         <input name="since" type="month" required>
       </label>
-      <label class="check"><input name="auto" type="checkbox"> Retirer automatiquement à la date prévue</label>
+      <label class="check"><input name="auto" type="checkbox"> Exécuter automatiquement à la date prévue</label>
+      <div class="actions">
+        <button value="delete" formnovalidate class="btn danger" data-only="edit">Supprimer</button>
+        <button value="cancel" formnovalidate class="btn ghost">Annuler</button>
+        <button value="ok" class="btn primary">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Alerte -->
+  <dialog id="dlg-alert">
+    <form method="dialog" id="form-alert">
+      <h3>Alerte de solde</h3>
+      <label>Compte
+        <select name="accountId" required></select>
+      </label>
+      <label>M'alerter quand
+        <select name="basis">
+          <option value="solde">le solde</option>
+          <option value="disponible">le disponible (solde − provisions)</option>
+        </select>
+      </label>
+      <label>est inférieur à (€)
+        <input name="threshold" type="number" inputmode="decimal" step="0.01" required>
+      </label>
       <div class="actions">
         <button value="delete" formnovalidate class="btn danger" data-only="edit">Supprimer</button>
         <button value="cancel" formnovalidate class="btn ghost">Annuler</button>

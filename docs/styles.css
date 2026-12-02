@@ -39,6 +39,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
@@ -173,3 +174,15 @@ table.dash tfoot td { font-weight: 700; border-bottom: 0; }
 
 dialog label.check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: .9rem; }
 dialog label.check input { width: 20px; height: 20px; min-height: 0; margin: 0; flex: none; }
+
+.alert-banner {
+  margin-top: 14px; padding: 10px 12px; border-radius: 12px; font-size: .9rem;
+  background: color-mix(in srgb, var(--neg) 12%, var(--surface)); border: 1px solid var(--neg); color: var(--text);
+  display: flex; flex-direction: column; gap: 4px;
+}
+.filters { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.month-sum { margin-bottom: 10px; padding: 12px; }
+.month-sum .title { font-weight: 600; margin-bottom: 4px; }
+.month-sum .scroll { overflow-x: auto; }
+.month-sum .hint { margin: 6px 0 0; }
+.month-sum table.dash th, .month-sum table.dash td { white-space: nowrap; }
