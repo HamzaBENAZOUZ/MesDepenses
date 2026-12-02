@@ -229,12 +229,13 @@
   // ---------- rendu ----------
   function render() {
     renderAlertBanner(); renderBackupBanner(); renderAccounts(); renderProvisions(); renderCharges(); renderBudgets(); renderAlerts(); renderHistory(); renderAnalyses(); renderDashboard(); renderDatalists();
+    if (openAccountId && $('#dlg-account').open) renderAccountDetail();
   }
 
   function renderAccounts() {
     $('#accounts').innerHTML = state.accounts.map(a => {
       const b = balance(a.id), p = provisioned(a.id), avail = b - p;
-      return `<article class="card acc" style="--acc:${esc(a.color)}">
+      return `<article class="card acc" style="--acc:${esc(a.color)}" data-action="account-open" data-acc="${esc(a.id)}" tabindex="0" role="button" aria-label="Voir le détail du compte ${esc(a.name)}">
         <div class="acc-head">${badge(a, 'lg')}<div><div class="name">${esc(a.name)}</div>
         <div class="role">${esc(a.role)}</div></div></div>
         <div class="bal ${b < 0 ? 'neg' : ''}">${money(b)}</div>
@@ -329,7 +330,12 @@
 
     const el = $('#history');
     if (!list.length) { el.innerHTML = `<div class="empty">Aucun mouvement${searchQ ? ' ne correspond à la recherche' : ''}${mk === 'all' ? '' : ' en ' + esc(monthLabel(mk))}.</div>`; $('#hist-more').hidden = true; return; }
-    el.innerHTML = list.slice(0, historyLimit).map(m => {
+    el.innerHTML = list.slice(0, historyLimit).map(m => movementItem(m, f)).join('');
+    $('#hist-more').hidden = list.length <= historyLimit;
+  }
+
+  // Une ligne d'opération ; f = compte du point de vue duquel on affiche (ou 'all')
+  function movementItem(m, f) {
       let amt, cls, where;
       if (m.type === 'transfer') {
         where = `${accName(m.accountId)} → ${accName(m.toAccountId)}`;
@@ -348,9 +354,7 @@
         <button class="icon-btn" data-action="move-edit" data-id="${esc(m.id)}" aria-label="Modifier">✎</button>
         <button class="icon-btn" data-action="move-delete" data-id="${esc(m.id)}" aria-label="Supprimer">🗑</button>
       </div>`;
-    }).join('');
-    $('#hist-more').hidden = list.length <= historyLimit;
-  }
+}
 
   let searchQ = '';
   function norm(t) { return String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
@@ -381,6 +385,65 @@
       </table></div>
       <p class="hint">Les virements entre comptes sont comptés en entrée sur un compte et en sortie sur l'autre.</p>
     </div>`;
+  }
+
+  // ---------- fiche d'un compte ----------
+  let openAccountId = null;
+  // Prochaines occurrences des mouvements programmés touchant ce compte
+  function plannedFor(accountId, months = 1) {
+    const out = []; const t = today(); const cur = monthIndex(monthKey());
+    for (const c of state.charges) {
+      if (c.accountId !== accountId && c.toAccountId !== accountId) continue;
+      for (let i = cur; i <= cur + months; i++) {
+        const k = keyFromIndex(i);
+        if (!isDueMonth(c, k) || k in c.paid) continue;
+        const date = dueDate(c, k);
+        let v = c.kind === 'in' ? c.amount : -c.amount;
+        if (c.kind === 'transfer' && c.toAccountId === accountId) v = c.amount;
+        out.push({ c, date, v, late: date < t });
+      }
+    }
+    return out.sort((x, y) => x.date.localeCompare(y.date));
+  }
+  function openAccount(id) {
+    openAccountId = id; renderAccountDetail();
+    const dlg = $('#dlg-account');
+    if (!dlg.open) {
+      dlg.showModal(); dlg.scrollTop = 0;
+      // Entrée d'historique : le bouton retour d'Android ferme la fiche au lieu de quitter l'appli
+      try { history.pushState({ fiche: true }, ''); } catch (e) { /* ignore */ }
+    }
+  }
+  function renderAccountDetail() {
+    const a = acc(openAccountId); if (!a) return;
+    const b = balance(a.id), p = provisioned(a.id);
+    const planned = plannedFor(a.id);
+    const after = b + planned.filter(x => monthKey(x.date) === monthKey()).reduce((s, x) => s + x.v, 0);
+    const recent = state.movements.filter(m => m.accountId === a.id || m.toAccountId === a.id)
+      .sort((x, y) => y.date.localeCompare(x.date) || y.id.localeCompare(x.id)).slice(0, 10);
+    const provs = state.provisions.filter(x => x.accountId === a.id && x.saved > 0);
+    $('#account-detail').innerHTML = `
+      <div class="acc-head">${badge(a, 'lg')}<div><h3>${esc(a.name)}</h3><div class="role">${esc(a.role)}</div></div></div>
+      <div class="detail-stats">
+        <div class="stat"><div class="k">Solde</div><div class="v ${b < 0 ? 'neg' : ''}">${money(b)}</div></div>
+        <div class="stat"><div class="k">Disponible</div><div class="v ${b - p < 0 ? 'neg' : ''}">${money(b - p)}</div></div>
+        <div class="stat"><div class="k">Fin du mois</div><div class="v ${after < 0 ? 'neg' : ''}">${money(after)}</div></div>
+      </div>
+      <div class="row">
+        <button class="btn in" data-action="in" data-acc="${esc(a.id)}">+ Alimenter</button>
+        <button class="btn out" data-action="out" data-acc="${esc(a.id)}">− Retirer</button>
+      </div>
+      <h4>Dernières opérations</h4>
+      <div class="list">${recent.length ? recent.map(m => movementItem(m, a.id)).join('') : '<div class="empty">Aucune opération pour l\'instant.</div>'}</div>
+      <h4>Opérations prévues</h4>
+      <div class="list">${planned.length ? planned.map(x => `<div class="item">
+          <span class="when ${x.late ? 'late' : ''}">${fmtDate(x.date).slice(0, 5)}</span>
+          <div class="main"><div class="title">${esc(x.c.label)}</div>
+            <div class="meta">${x.c.kind === 'transfer' ? esc(`${accName(x.c.accountId)} → ${accName(x.c.toAccountId)}`) : x.c.kind === 'in' ? 'Entrée' : 'Retrait'}${x.c.auto ? ' · ⟳ automatique' : ''}${x.late ? ' · en retard' : ''}</div></div>
+          <div class="amt ${x.v < 0 ? 'neg' : 'pos'}">${signed(x.v)}</div>
+        </div>`).join('') : '<div class="empty">Aucune opération prévue. Ajoutez-en avec « + Programmer ».</div>'}</div>
+      ${provs.length ? `<h4>Provisions sur ce compte</h4><div class="list">${provs.map(x => `<div class="item"><div class="main"><div class="title">${esc(x.name)}</div></div><div class="amt">${money(x.saved)}</div></div>`).join('')}</div>` : ''}
+      <button class="btn ghost full" data-action="account-history" data-acc="${esc(a.id)}">Voir tout l'historique de ${esc(a.name)}</button>`;
   }
 
   // ---------- budgets ----------
@@ -939,6 +1002,13 @@
     const { action, acc: accId, id } = b.dataset;
     switch (action) {
       case 'in': case 'out': return openMove(action, accId);
+      case 'account-open': return openAccount(accId);
+      case 'account-close': $('#dlg-account').close(); return;
+      case 'account-history': {
+        openAccountId = null; $('#dlg-account').close();
+        $('#hist-filter').value = accId; $('#hist-month').value = 'all'; historyLimit = HISTORY_PAGE; renderHistory();
+        $('#h-hist').scrollIntoView({ behavior: 'smooth', block: 'start' }); return;
+      }
       case 'transfer': return openMove('transfer');
       case 'new-provision': return openProvision();
       case 'prov-edit': return openProvision(id);
@@ -975,6 +1045,14 @@
     }
   });
   $('#btn-menu').addEventListener('click', openMenu);
+  $('#accounts').addEventListener('keydown', e => { const c = e.target.closest('.acc'); if (c && e.target === c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openAccount(c.dataset.acc); } });
+  $('#dlg-account').addEventListener('close', () => {
+    openAccountId = null;
+    if (history.state && history.state.fiche) history.back(); // retire l'entrée ajoutée à l'ouverture
+  });
+  try { history.scrollRestoration = 'manual'; } catch (e) { /* ignore */ }
+  window.addEventListener('popstate', () => { const d = $('#dlg-account'); if (d.open) d.close(); });
+  $('#dlg-account').addEventListener('click', e => { if (e.target.id === 'dlg-account') $('#dlg-account').close(); });
   $('#hist-filter').addEventListener('change', () => { historyLimit = HISTORY_PAGE; renderHistory(); });
   $('#hist-month').addEventListener('change', () => { historyLimit = HISTORY_PAGE; renderHistory(); });
   let searchTimer;
