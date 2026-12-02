@@ -26,6 +26,7 @@
   <main>
     <div id="alert-banner" class="alert-banner" role="alert" hidden></div>
     <div id="update-banner" class="update-banner" role="status" hidden></div>
+    <div id="backup-banner" class="update-banner" role="status" hidden></div>
     <section aria-labelledby="h-comptes">
       <div class="section-head">
         <h2 id="h-comptes">Comptes</h2>
@@ -52,6 +53,15 @@
       <div id="charges" class="list"></div>
     </section>
 
+    <section aria-labelledby="h-budgets">
+      <div class="section-head">
+        <h2 id="h-budgets">Budgets du mois</h2>
+        <button class="btn small" data-action="new-budget">+ Budget</button>
+      </div>
+      <p class="hint">Un plafond par catégorie de dépense. Le trait vertical indique où en est le mois.</p>
+      <div id="budgets" class="list"></div>
+    </section>
+
     <section aria-labelledby="h-alerts">
       <div class="section-head">
         <h2 id="h-alerts">Alertes</h2>
@@ -70,9 +80,18 @@
           <select id="hist-filter" aria-label="Filtrer par compte"></select>
         </div>
       </div>
+      <input id="hist-search" type="search" placeholder="Rechercher (motif, catégorie, montant…)" aria-label="Rechercher dans l'historique" class="search">
       <div id="hist-summary"></div>
       <div id="history" class="list"></div>
       <button id="hist-more" class="btn ghost full" hidden>Voir plus</button>
+    </section>
+
+    <section aria-labelledby="h-ana">
+      <div class="section-head">
+        <h2 id="h-ana">Analyses</h2>
+        <select id="ana-month" aria-label="Mois analysé"></select>
+      </div>
+      <div id="analyses" class="stack"></div>
     </section>
 
     <section aria-labelledby="h-dash" class="dashboard">
@@ -167,7 +186,14 @@
       <label>Montant (€)
         <input name="amount" type="number" inputmode="decimal" step="0.01" min="0" required>
       </label>
-      <label>Compte débité
+      <label>Type
+        <select name="kind">
+          <option value="out">Retrait / prélèvement</option>
+          <option value="transfer">Virement vers un autre compte</option>
+          <option value="in">Entrée (salaire, dividendes…)</option>
+        </select>
+      </label>
+      <label id="charge-acc-label">Compte débité
         <select name="accountId" required></select>
       </label>
       <label>Vers le compte (virement)
@@ -191,6 +217,24 @@
         <input name="since" type="month" required>
       </label>
       <label class="check"><input name="auto" type="checkbox"> Exécuter automatiquement à la date prévue</label>
+      <div class="actions">
+        <button value="delete" formnovalidate class="btn danger" data-only="edit">Supprimer</button>
+        <button value="cancel" formnovalidate class="btn ghost">Annuler</button>
+        <button value="ok" class="btn primary">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Budget -->
+  <dialog id="dlg-budget">
+    <form method="dialog" id="form-budget">
+      <h3>Budget mensuel</h3>
+      <label>Catégorie
+        <input name="category" type="text" list="categories" required maxlength="40" placeholder="Ex. Courses">
+      </label>
+      <label>Plafond par mois (€)
+        <input name="limit" type="number" inputmode="decimal" step="0.01" min="0" required>
+      </label>
       <div class="actions">
         <button value="delete" formnovalidate class="btn danger" data-only="edit">Supprimer</button>
         <button value="cancel" formnovalidate class="btn ghost">Annuler</button>
@@ -241,7 +285,9 @@
         <legend>Sauvegarde</legend>
         <p class="hint">Les données ne quittent jamais cet appareil. Exportez régulièrement un fichier de sauvegarde.</p>
         <div class="stack">
-          <button type="button" class="btn" data-action="export">Exporter (JSON)</button>
+          <p class="hint" id="backup-info"></p>
+          <button type="button" class="btn" data-action="export">Exporter une sauvegarde (JSON)</button>
+          <button type="button" class="btn" data-action="export-csv">Exporter les mouvements (CSV / Excel)</button>
           <button type="button" class="btn" data-action="import">Importer une sauvegarde</button>
           <button type="button" class="btn" data-action="import-xlsx">Importer mon fichier Excel</button>
           <button type="button" class="btn danger" data-action="reset">Tout effacer</button>

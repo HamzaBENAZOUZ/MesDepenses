@@ -197,3 +197,34 @@ dialog label.check input { width: 20px; height: 20px; min-height: 0; margin: 0; 
 .logo { width: 24px; height: 24px; border-radius: 6px; object-fit: contain; background: #fff; flex: none; box-shadow: 0 0 0 1px var(--border); }
 .logo.lg { width: 44px; height: 44px; border-radius: 12px; }
 .acc-head { display: flex; align-items: center; gap: 12px; }
+
+.search { margin-bottom: 10px; }
+.budget .bar { position: relative; overflow: visible; }
+.budget .bar > span { border-radius: 3px; }
+.budget .bar > i { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--muted); border-radius: 1px; }
+.budget.warn .bar > span { background: var(--warn); }
+.budget.over .bar > span { background: var(--neg); }
+.budget.over .meta { color: var(--neg); }
+.ana { padding: 12px; }
+.ana > .title { font-weight: 600; margin-bottom: 8px; }
+.ana .dash-month { margin-top: 0; }
+.ana .hint { margin: 8px 0 0; }
+.hbars { display: flex; flex-direction: column; gap: 6px; }
+.hbar { display: grid; grid-template-columns: minmax(70px, 30%) 1fr auto; align-items: center; gap: 8px; font-size: .85rem; }
+.hbar .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.hbar .track { height: 12px; }
+.hbar .fill { display: block; height: 100%; background: var(--primary); border-radius: 0 4px 4px 0; }
+.hbar .val { font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; }
+.hbar:hover .fill { filter: brightness(1.15); }
+svg.line { width: 100%; height: auto; display: block; overflow: visible; }
+svg.line .base { stroke: var(--border); stroke-width: 1; }
+svg.line .stroke { fill: none; stroke: var(--primary); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+svg.line .area { fill: var(--primary); opacity: .08; }
+svg.line .end { fill: var(--primary); stroke: var(--surface); stroke-width: 2; }
+svg.line text { fill: var(--muted); font-size: 10px; }
+svg.line .pt line, svg.line .pt circle { opacity: 0; transition: opacity .1s; }
+svg.line .pt line { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 2; }
+svg.line .pt circle { fill: var(--primary); stroke: var(--surface); stroke-width: 2; }
+svg.line .pt:hover line, svg.line .pt:hover circle, svg.line .pt:focus-within circle { opacity: 1; }
+.line-cap { color: var(--muted); font-size: .8rem; margin-top: 4px; }
+svg.line .pt.on line, svg.line .pt.on circle { opacity: 1; }
