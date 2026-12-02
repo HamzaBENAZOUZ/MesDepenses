@@ -9,7 +9,7 @@ Suivi de l'équilibre de mes comptes (LCL, Boursobank, Revolut), en **site web**
 - **3 comptes** : LCL (salaire, dividendes), Boursobank (crédit immo, voiture), Revolut (quotidien). Noms, usages et soldes de départ modifiables dans ⚙︎.
 - **Alimenter / Retirer** sur chaque compte, avec un motif et une catégorie. **Virement** entre comptes.
 - **Provisions** : enveloppes mises de côté (impôts, vacances…) avec objectif et échéance. L'argent reste sur le compte mais n'est plus compté comme disponible. « Utiliser » enregistre la dépense payée par la provision, « Libérer » la remet dans le disponible.
-- **Mouvements programmés** : retraits ou virements réguliers d'un compte vers un autre (jour, fréquence mensuelle à annuelle, mois de départ). En mode ⟳ automatique ils sont enregistrés tout seuls à leur date, y compris ceux des mois où l'appli n'a pas été ouverte ; sinon bouton « Payer ».
+- **Mouvements programmés** : retraits ou virements réguliers d'un compte vers un autre (une seule fois à une date donnée, ou chaque mois jusqu'à chaque année avec jour et mois de départ). En mode ⟳ automatique ils sont enregistrés tout seuls à leur date, y compris ceux des mois où l'appli n'a pas été ouverte ; sinon bouton « Payer ».
 - **Historique par mois** : choix du mois, bilan par compte (entrées, sorties, variation, solde en fin de mois) et détail des mouvements.
 - **Alertes** : « solde (ou disponible) inférieur à X € sur tel compte », avec notification (notifications Android dans l'APK, notifications du navigateur sur le site) et bandeau en haut de l'appli. Pas de serveur : la vérification se fait quand l'appli est ouverte ou revient au premier plan.
 - **Budgets mensuels** par catégorie, avec barre de progression, repère du jour et alerte de rythme.

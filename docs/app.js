@@ -72,7 +72,7 @@
       charges: (Array.isArray(s.charges) ? s.charges : []).map(c => ({
         id: String(c.id || uid()), label: String(c.label || ''), amount: num(c.amount),
         accountId: String(c.accountId), paid: (c.paid && typeof c.paid === 'object') ? c.paid : {},
-        day: Math.min(31, Math.max(1, parseInt(c.day, 10) || 1)), freq: [1, 2, 3, 6, 12].includes(+c.freq) ? +c.freq : 1,
+        day: Math.min(31, Math.max(1, parseInt(c.day, 10) || 1)), freq: [0, 1, 2, 3, 6, 12].includes(+c.freq) ? +c.freq : 1,
         auto: !!c.auto, since: /^\d{4}-\d{2}$/.test(c.since) ? c.since : monthKey(),
         toAccountId: c.toAccountId && c.toAccountId !== c.accountId ? String(c.toAccountId) : '',
         kind: ['in', 'out', 'transfer'].includes(c.kind) ? c.kind : (c.toAccountId && c.toAccountId !== c.accountId ? 'transfer' : 'out'),
@@ -168,12 +168,12 @@
   }
 
   // ---------- retraits réguliers ----------
-  const FREQ_LABEL = { 1: 'chaque mois', 2: 'tous les 2 mois', 3: 'chaque trimestre', 6: 'chaque semestre', 12: 'chaque année' };
+  const FREQ_LABEL = { 0: 'une seule fois', 1: 'chaque mois', 2: 'tous les 2 mois', 3: 'chaque trimestre', 6: 'chaque semestre', 12: 'chaque année' };
   function monthIndex(key) { const [y, m] = key.split('-').map(Number); return y * 12 + (m - 1); }
   function keyFromIndex(i) { return `${Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}`; }
   function isDueMonth(c, key) {
     const d = monthIndex(key) - monthIndex(c.since);
-    return d >= 0 && d % c.freq === 0;
+    return c.freq === 0 ? d === 0 : d >= 0 && d % c.freq === 0;
   }
   function dueDate(c, key) {
     const [y, m] = key.split('-').map(Number);
@@ -290,11 +290,13 @@
         const dueNow = isDueMonth(c, key);
         const st = c.paid[key];
         const paid = dueNow && st && st !== 'skip', skipped = st === 'skip';
-        const meta = [c.kind === 'transfer' ? `${accName(c.accountId)} → ${accName(c.toAccountId)}` : (c.kind === 'in' ? `Entrée sur ${a ? a.name : '?'}` : (a ? a.name : '?')), `le ${c.day} ${FREQ_LABEL[c.freq]}`];
+        const meta = [c.kind === 'transfer' ? `${accName(c.accountId)} → ${accName(c.toAccountId)}` : (c.kind === 'in' ? `Entrée sur ${a ? a.name : '?'}` : (a ? a.name : '?')), c.freq === 0 ? `le ${fmtDate(dueDate(c, c.since))}, une seule fois` : `le ${c.day} ${FREQ_LABEL[c.freq]}`];
+        const onceDone = c.freq === 0 && !dueNow && c.paid[c.since] && c.paid[c.since] !== 'skip';
         if (c.auto) meta.push('⟳ automatique');
+        if (onceDone) meta.push('effectué');
         if (paid) meta.push(c.kind === 'transfer' ? 'viré ce mois' : c.kind === 'in' ? 'reçu ce mois' : c.auto ? 'retiré ce mois' : 'payé ce mois');
         else if (skipped) meta.push('ignoré ce mois');
-        else if (!dueNow || c.auto) { const n = nextDue(c); if (n) meta.push(`prochain : ${fmtDate(n)}`); }
+        else if (c.freq !== 0 && (!dueNow || c.auto)) { const n = nextDue(c); if (n) meta.push(`prochain : ${fmtDate(n)}`); }
         let btn = '';
         if (paid) btn = `<button class="btn tiny" data-action="charge-unpay" data-id="${esc(c.id)}">Annuler</button>`;
         else if (dueNow) btn = `<button class="btn tiny" data-action="charge-pay" data-id="${esc(c.id)}">${c.kind === 'transfer' ? 'Virer' : c.kind === 'in' ? 'Encaisser' : 'Payer'}${c.auto && !skipped ? ' maintenant' : ''}</button>`;
@@ -923,18 +925,24 @@
       $('#charge-acc-label').firstChild.textContent = k === 'in' ? 'Compte crédité' : 'Compte débité';
     };
     f.kind.onchange = syncKind;
+    const syncFreq = () => {
+      const once = f.freq.value === '0';
+      f.day.closest('label').firstChild.textContent = once ? 'Jour ' : 'Jour du retrait ';
+      f.since.closest('label').firstChild.textContent = once ? 'Mois ' : 'À partir du mois ';
+    };
+    f.freq.onchange = syncFreq;
     f.id.value = c?.id || ''; f.label.value = c?.label || ''; f.amount.value = c?.amount ?? '';
-    f.day.value = c?.day || new Date().getDate(); f.freq.value = String(c?.freq || 1);
+    f.day.value = c?.day || new Date().getDate(); f.freq.value = String(c?.freq ?? 1);
     f.since.value = c?.since || monthKey(); f.auto.checked = c ? c.auto : true;
     setOnly(dlg, c ? 'edit' : 'new');
-    syncKind();
+    syncKind(); syncFreq();
     openDialog(dlg, (rv, d) => {
       if (rv === 'delete') { state.charges = state.charges.filter(x => x.id !== id); save(); return; }
       let kind = ['in', 'out', 'transfer'].includes(d.kind) ? d.kind : 'out';
       if (kind === 'transfer' && (!d.toAccountId || d.toAccountId === d.accountId)) { kind = 'out'; toast('Compte de destination identique : enregistré comme simple retrait'); }
       const v = { kind,
         label: d.label.trim(), amount: num(d.amount), accountId: d.accountId,
-        day: Math.min(31, Math.max(1, parseInt(d.day, 10) || 1)), freq: +d.freq || 1,
+        day: Math.min(31, Math.max(1, parseInt(d.day, 10) || 1)), freq: [0, 1, 2, 3, 6, 12].includes(+d.freq) ? +d.freq : 1,
         since: /^\d{4}-\d{2}$/.test(d.since) ? d.since : monthKey(), auto: d.auto === 'on',
         toAccountId: kind === 'transfer' ? d.toAccountId : '',
       };
