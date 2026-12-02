@@ -755,6 +755,17 @@
   function syncHeaderHeight() {
     const h = $('.top').getBoundingClientRect().bottom;
     document.documentElement.style.setProperty('--hh', `${Math.max(0, Math.round(h))}px`);
+    // Marge du bas : la barre de navigation Android (boutons ou geste) se dessine
+    // par-dessus l'appli. On prend l'encoche système si le WebView la fournit,
+    // sinon une hauteur de barre standard quand l'appli occupe tout l'écran.
+    let sab = 0;
+    try {
+      const probe = document.createElement('div');
+      probe.style.cssText = 'position:fixed;bottom:0;height:0;padding-bottom:env(safe-area-inset-bottom);visibility:hidden';
+      document.body.appendChild(probe); sab = parseFloat(getComputedStyle(probe).paddingBottom) || 0; probe.remove();
+    } catch (e) { /* ignore */ }
+    if (!sab && isNative && /Android/i.test(navigator.userAgent) && window.innerHeight >= screen.height - 2) sab = 48;
+    document.documentElement.style.setProperty('--sab', `${Math.round(sab)}px`);
   }
   function openLayers() { return [...document.querySelectorAll('dialog')].filter(d => d.open); }
   function syncVeil() {
@@ -1346,7 +1357,7 @@
     try { await updater('set', { id: upd.pending.id }); } catch (e) { /* appliquée au prochain lancement */ }
   }
 
-  render();
+  render(); syncHeaderHeight();
   runAutoCharges();
   checkAlerts();
   initUpdater();
