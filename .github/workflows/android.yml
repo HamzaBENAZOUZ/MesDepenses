@@ -100,9 +100,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="v1.0.${{ github.run_number }}"
+          APK_SHA256=$(sha256sum "$RUNNER_TEMP/MesDepenses.apk" | cut -d' ' -f1)
           NOTES="APK Android : téléchargez MesDepenses.apk sur votre téléphone puis ouvrez-le pour l'installer. Les versions déjà installées se mettent à jour toutes seules.
 
-          <!-- meta {\"version\":\"$VERSION_NAME\",\"nativeHash\":\"$NATIVE_HASH\",\"sha256\":\"$WWW_SHA256\"} -->"
+          <!-- meta {\"version\":\"$VERSION_NAME\",\"nativeHash\":\"$NATIVE_HASH\",\"sha256\":\"$WWW_SHA256\",\"apkSha256\":\"$APK_SHA256\"} -->"
           gh release create "$TAG" "$RUNNER_TEMP/MesDepenses.apk" "$RUNNER_TEMP/www.zip" \
             --title "Mes Dépenses $TAG" \
             --notes "$NOTES" \

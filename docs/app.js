@@ -961,6 +961,8 @@
       case 'notif': return requestNotif();
       case 'check-update': return checkUpdate(true);
       case 'apply-update': return applyUpdate();
+      case 'native-update': return retryNative();
+      case 'allow-install': return allowInstall();
       case 'install-apk': location.href = b.dataset.url; return;
       case 'export': return exportJson();
       case 'import': return $('#file-json').click();
@@ -1046,9 +1048,25 @@
     } catch (e) { /* ignore */ }
     $('#app-version').textContent = `Version ${upd.current || '?'}`;
     setVersion(upd.current);
+    try {
+      const prev = localStorage.getItem('mesdepenses.lastVersion');
+      if (upd.current && prev && prev !== upd.current && verNum(upd.current) > verNum(prev)) toast(`Application mise à jour (v${upd.current})`);
+      if (upd.current) localStorage.setItem('mesdepenses.lastVersion', upd.current);
+    } catch (e) { /* ignore */ }
     checkUpdate(false);
   }
 
+  // Vérifie la dernière release et installe la mise à jour sans intervention :
+  // - contenu seul : téléchargé puis appliqué en silence (au démarrage, ou dès
+  //   que l'appli passe en arrière-plan) ;
+  // - partie Android : l'appli télécharge elle-même la nouvelle APK et ouvre
+  //   l'installeur ; Android demande alors une confirmation (obligatoire hors Play Store).
+  const launchedAt = Date.now();
+  function apkInstaller(method, opts) {
+    const P = Cap.Plugins && Cap.Plugins.ApkInstaller;
+    if (P && typeof P[method] === 'function') return P[method](opts || {});
+    return Cap.nativePromise('ApkInstaller', method, opts || {});
+  }
   async function checkUpdate(manual) {
     if (!isNative || upd.busy) return;
     if (!manual && Date.now() - upd.checkedAt < 3600e3) return;
@@ -1068,27 +1086,69 @@
       let myNative = null; try { myNative = localStorage.getItem(NATIVE_HASH_KEY); } catch (e) { /* ignore */ }
       const apk = asset('MesDepenses.apk'); const zip = asset('www.zip');
       if (!meta || !zip || (myNative && meta.nativeHash !== myNative)) {
-        // Mise à jour native : il faut installer la nouvelle APK
-        if (apk) showUpdateBanner(`🆕 Version ${esc(latest)} disponible (mise à jour complète). <button class="btn small primary" data-action="install-apk" data-url="${esc(apk.browser_download_url)}">Installer</button>`);
+        if (apk) await nativeUpdate(latest, apk.browser_download_url, meta && meta.apkSha256, manual);
         return;
       }
-      if (upd.pending && upd.pending.version === latest) { showReady(); return; }
-      showUpdateBanner(`⬇︎ Téléchargement de la version ${esc(latest)}…`);
-      const bundle = await updater('download', { url: zip.browser_download_url, version: latest, checksum: meta.sha256 || undefined });
-      await updater('next', { id: bundle.id });
-      upd.pending = bundle; showReady();
+      if (!(upd.pending && upd.pending.version === latest)) {
+        const bundle = await updater('download', { url: zip.browser_download_url, version: latest, checksum: meta.sha256 || undefined });
+        await updater('next', { id: bundle.id });
+        upd.pending = bundle;
+      }
+      // Juste après l'ouverture (rien en cours de saisie) : on applique tout de suite.
+      const busyUi = [...document.querySelectorAll('dialog')].some(d => d.open);
+      if (Date.now() - launchedAt < 8000 && !busyUi) applyUpdate();
+      else if (manual) applyUpdate();
+      // Sinon elle s'applique dès que l'appli passe en arrière-plan (voir visibilitychange).
     } catch (e) {
-      showUpdateBanner('');
       if (manual) toast('Vérification impossible : ' + (e.message || 'erreur réseau'));
     } finally { upd.busy = false; }
   }
-  function showReady() {
-    showUpdateBanner(`✅ Version ${esc(upd.pending.version)} prête : elle s'appliquera au prochain lancement. <button class="btn small primary" data-action="apply-update">Redémarrer maintenant</button>`);
+  async function nativeUpdate(version, url, sha256, manual) {
+    let allowed = false;
+    try { allowed = (await apkInstaller('canInstall')).allowed; } catch (e) {
+      // Ancienne APK sans module d'installation : on ouvre le lien de téléchargement
+      showUpdateBanner(`🆕 Version ${esc(version)} disponible. <button class="btn small primary" data-action="install-apk" data-url="${esc(url)}">Installer</button>`);
+      return;
+    }
+    if (!allowed) {
+      showUpdateBanner(`🆕 Version ${esc(version)} prête. Autorisez une fois « Mes Dépenses » à installer ses mises à jour. <button class="btn small primary" data-action="allow-install">Autoriser</button>`);
+      return;
+    }
+    let tried = null; try { tried = sessionStorage.getItem('mesdepenses.apkTried'); } catch (e) { /* ignore */ }
+    if (tried === version && !manual) {
+      showUpdateBanner(`🆕 Version ${esc(version)} disponible. <button class="btn small primary" data-action="native-update">Installer</button>`);
+      return;
+    }
+    try { sessionStorage.setItem('mesdepenses.apkTried', version); } catch (e) { /* ignore */ }
+    persist();
+    showUpdateBanner(`⬇︎ Mise à jour ${esc(version)} en cours de téléchargement…`);
+    let listener = null;
+    try {
+      if (Cap.Plugins.ApkInstaller && Cap.Plugins.ApkInstaller.addListener) {
+        listener = await Cap.Plugins.ApkInstaller.addListener('progress', p => showUpdateBanner(`⬇︎ Mise à jour ${esc(version)} : ${p.percent} %`));
+      }
+      await apkInstaller('downloadAndInstall', { url, sha256: sha256 || '' });
+      showUpdateBanner(`🆕 Confirmez l'installation de la version ${esc(version)}. <button class="btn small" data-action="native-update">Relancer</button>`);
+    } catch (e) {
+      showUpdateBanner(`⚠︎ Mise à jour ${esc(version)} interrompue (${esc(e.message || 'erreur')}). <button class="btn small primary" data-action="native-update">Réessayer</button>`);
+    } finally { if (listener && listener.remove) listener.remove(); }
+    upd.native = { version, url, sha256 };
+  }
+  async function retryNative() {
+    if (!upd.native) { upd.checkedAt = 0; return checkUpdate(true); }
+    const { version, url, sha256 } = upd.native;
+    try { sessionStorage.removeItem('mesdepenses.apkTried'); } catch (e) { /* ignore */ }
+    return nativeUpdate(version, url, sha256, true);
+  }
+  async function allowInstall() {
+    try { await apkInstaller('openInstallSettings'); } catch (e) { /* ignore */ }
+    showUpdateBanner('Une fois l\'autorisation donnée, revenez dans l\'appli : la mise à jour se lancera.');
+    upd.checkedAt = 0; // revérifie au retour
   }
   async function applyUpdate() {
     if (!upd.pending) return;
     persist();
-    try { await updater('set', { id: upd.pending.id }); } catch (e) { toast('Impossible d\'appliquer la mise à jour'); }
+    try { await updater('set', { id: upd.pending.id }); } catch (e) { /* appliquée au prochain lancement */ }
   }
 
   render();
@@ -1097,5 +1157,5 @@
   initUpdater();
   refreshNativePerm();
   // Au retour sur l'appli (téléphone en veille, onglet en arrière-plan)
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { state = load(); runAutoCharges(); checkAlerts(); render(); checkUpdate(false); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { if (upd.pending) applyUpdate(); return; } state = load(); runAutoCharges(); checkAlerts(); render(); checkUpdate(false); });
 })();
