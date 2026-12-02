@@ -448,12 +448,17 @@
       <h4>Dernières opérations</h4>
       <div class="list">${recent.length ? recent.map(m => movementItem(m, a.id)).join('') : '<div class="empty">Aucune opération pour l\'instant.</div>'}</div>
       <h4>Opérations prévues</h4>
-      <div class="list">${planned.length ? planned.map(x => `<div class="item">
+      ${planned.length ? [monthKey(), keyFromIndex(monthIndex(monthKey()) + 1)].map((k, i) => {
+        const xs = planned.filter(x => monthKey(x.date) === k);
+        const net = xs.reduce((t, x) => t + x.v, 0);
+        return `<div class="plan-month"><span>${i ? 'Mois prochain' : 'Ce mois-ci'} · ${esc(monthLabel(k))}</span>${xs.length ? `<strong class="${net < 0 ? 'out' : net > 0 ? 'pos' : ''}">${signed(net)}</strong>` : ''}</div>
+      <div class="list">${xs.length ? xs.map(x => `<div class="item">
           <span class="when ${x.late ? 'late' : ''}">${fmtDate(x.date).slice(0, 5)}</span>
           <div class="main"><div class="title">${esc(x.c.label)}</div>
             <div class="meta">${x.c.kind === 'transfer' ? esc(`${accName(x.c.accountId)} → ${accName(x.c.toAccountId)}`) : x.c.kind === 'in' ? 'Entrée' : 'Retrait'}${x.c.auto ? ' · ⟳ automatique' : ''}${x.late ? ' · en retard' : ''}</div></div>
           <div class="amt ${x.v < 0 ? 'out' : 'pos'}">${signed(x.v)}</div>
-        </div>`).join('') : '<div class="empty">Aucune opération prévue. Ajoutez-en avec « + Programmer ».</div>'}</div>
+        </div>`).join('') : `<div class="empty">Rien de prévu ${i ? 'le mois prochain' : 'd\'ici la fin du mois'}.</div>`}</div>`;
+      }).join('') : '<div class="list"><div class="empty">Aucune opération prévue. Ajoutez-en avec « + Programmer ».</div></div>'}
       ${provs.length ? `<h4>Provisions sur ce compte</h4><div class="list">${provs.map(x => `<div class="item"><div class="main"><div class="title">${esc(x.name)}</div></div><div class="amt">${money(x.saved)}</div></div>`).join('')}</div>` : ''}
       <button class="btn ghost full" data-action="account-history" data-acc="${esc(a.id)}">Voir tout l'historique de ${esc(a.name)}</button>`;
   }
