@@ -49,19 +49,12 @@ Le module utilisé est [`@capgo/capacitor-updater`](https://github.com/Cap-go/ca
 Sans configuration, l'APK est signée avec une clé de debug différente à chaque build : Android refuse alors d'installer la nouvelle version par-dessus l'ancienne, et il faut désinstaller (ce qui **efface les données** : exportez d'abord). Pour des mises à jour sans perte, créez une clé une fois :
 
 ```bash
-keytool -genkeypair -v -keystore mesdepenses.jks -alias mesdepenses \
-  -keyalg RSA -keysize 2048 -validity 10000
+keytool -genkeypair -v -keystore mesdepenses.jks -alias mesdepenses -storetype PKCS12 \
+  -keyalg RSA -keysize 2048 -validity 10000 -storepass mesdepenses-android
 base64 -w0 mesdepenses.jks   # sur macOS : base64 -i mesdepenses.jks
 ```
 
-Puis dans **Settings → Secrets and variables → Actions**, ajoutez :
-
-| Secret | Valeur |
-| --- | --- |
-| `ANDROID_KEYSTORE_BASE64` | le texte base64 produit ci-dessus |
-| `ANDROID_KEYSTORE_PASSWORD` | le mot de passe du keystore |
-| `ANDROID_KEY_ALIAS` | `mesdepenses` |
-| `ANDROID_KEY_PASSWORD` | le mot de passe de la clé (souvent le même) |
+Puis dans **Settings → Secrets and variables → Actions**, ajoutez un seul secret `ANDROID_KEYSTORE_BASE64` contenant le texte base64. C'est le fichier de clé qui est confidentiel ; l'alias `mesdepenses` et le mot de passe `mesdepenses-android` sont utilisés par défaut (surchargeables avec les secrets `ANDROID_KEY_ALIAS`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`).
 
 Gardez `mesdepenses.jks` en lieu sûr et ne le committez jamais.
 
