@@ -105,6 +105,18 @@
 
   <div id="veil" class="veil" hidden></div>
 
+  <!-- Confirmation générique -->
+  <dialog id="dlg-ask" class="confirm">
+    <form method="dialog">
+      <h3 id="ask-title"></h3>
+      <p class="hint" id="ask-text"></p>
+      <div class="actions">
+        <button value="cancel" class="btn ghost">Annuler</button>
+        <button value="ok" id="ask-ok" class="btn primary">Confirmer</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Confirmation : modifications non enregistrées -->
   <dialog id="dlg-confirm" class="confirm">
     <form method="dialog">

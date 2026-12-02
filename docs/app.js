@@ -492,7 +492,7 @@
       if (!v.category) return;
       if (b) Object.assign(b, v); else state.budgets.push({ id: uid(), ...v });
       save();
-    });
+    }, { editing: !!b, what: () => `le budget « ${b.category} »` });
   }
 
   // ---------- analyses ----------
@@ -697,7 +697,7 @@
       if (al) Object.assign(al, v); else state.alerts.push({ id: uid(), ...v, enabled: true });
       save();
       if (notifPermission() === 'default') requestNotif();
-    });
+    }, { editing: !!al, what: () => 'cette alerte' });
   }
 
   function renderDashboard() {
@@ -764,9 +764,19 @@
   function topLayer() { return openLayers().sort((a, b) => (+b.style.zIndex || 0) - (+a.style.zIndex || 0))[0]; }
   function formSnapshot(form) { return form ? JSON.stringify([...new FormData(form)]) : ''; }
   function isDirty(dlg) {
-    if (dlg.id === 'dlg-confirm') return false;
+    if (dlg.id === 'dlg-confirm' || dlg.id === 'dlg-ask') return false;
     const form = dlg.querySelector('form');
     return !!(form && dlg._snapshot !== undefined && formSnapshot(form) !== dlg._snapshot);
+  }
+  // Popup de confirmation (remplace les confirmations du navigateur)
+  function confirmBox(title, text, okLabel = 'Confirmer', danger = false) {
+    return new Promise(resolve => {
+      const d = $('#dlg-ask');
+      $('#ask-title').textContent = title; $('#ask-text').textContent = text || ''; $('#ask-text').hidden = !text;
+      const ok = $('#ask-ok'); ok.textContent = okLabel; ok.className = 'btn ' + (danger ? 'danger-fill' : 'primary');
+      const done = () => { d.removeEventListener('close', done); resolve(d.returnValue === 'ok'); };
+      d.returnValue = ''; d.addEventListener('close', done); openLayer(d);
+    });
   }
   function askSave() {
     return new Promise(resolve => {
@@ -785,7 +795,7 @@
         for (const d of dirty.sort((a, b) => (+b.style.zIndex) - (+a.style.zIndex))) {
           const form = d.querySelector('form'); const ok = form.querySelector('button[value=ok]');
           if (!form.checkValidity()) { form.reportValidity(); return; }
-          form.requestSubmit(ok);
+          d._skipConfirm = true; form.requestSubmit(ok);
         }
       }
     }
@@ -795,13 +805,29 @@
   }
 
   // ---------- dialogues ----------
-  function openDialog(dlg, onClose) {
+  // opts.editing : élément existant → enregistrer une modification ou supprimer
+  // demande d'abord une confirmation.
+  function openDialog(dlg, onClose, opts = {}) {
     const form = dlg.querySelector('form');
     const handler = () => {
       dlg.removeEventListener('close', handler);
+      form.removeEventListener('submit', guard);
       if (dlg.returnValue && dlg.returnValue !== 'cancel') onClose(dlg.returnValue, Object.fromEntries(new FormData(form)));
     };
-    dlg.returnValue = '';
+    const guard = async e => {
+      const v = e.submitter ? e.submitter.value : 'ok';
+      if (v === 'cancel' || dlg._skipConfirm) return;
+      if (!opts.editing && v !== 'delete') return;
+      let what = 'cet élément'; try { if (opts.what) what = opts.what(); } catch (err) { /* nouvel élément */ }
+      let ask = null;
+      if (v === 'delete') ask = { title: `Supprimer ${what} ?`, text: (opts.deleteText && opts.editing ? opts.deleteText() + ' ' : '') + 'Cette action est définitive.', ok: 'Supprimer', danger: true };
+      else if (opts.editing && formSnapshot(form) !== dlg._snapshot) ask = { title: 'Enregistrer les modifications ?', text: `Tu modifies ${what}.`, ok: 'Enregistrer' };
+      if (!ask) return;
+      e.preventDefault();
+      if (await confirmBox(ask.title, ask.text, ask.ok, ask.danger)) dlg.close(v);
+    };
+    dlg.returnValue = ''; dlg._skipConfirm = false;
+    form.addEventListener('submit', guard);
     dlg.addEventListener('close', handler);
     openLayer(dlg);
     dlg._snapshot = formSnapshot(form); // pour détecter les modifications non enregistrées
@@ -838,7 +864,7 @@
       };
       if (m) Object.assign(m, v); else state.movements.push({ id: uid(), ...v });
       save(); toast(m ? 'Mouvement modifié' : 'Mouvement enregistré');
-    });
+    }, { editing: !!m, what: () => `l'opération « ${m.label || 'Virement'} »` });
   }
 
   function openProvision(id) {
@@ -849,14 +875,13 @@
     setOnly(dlg, p ? 'edit' : 'new');
     openDialog(dlg, (rv, d) => {
       if (rv === 'delete') {
-        if (!confirm(`Supprimer la provision « ${p.name} » ? Les ${money(p.saved)} redeviennent disponibles.`)) return;
         state.provisions = state.provisions.filter(x => x.id !== id); save(); return;
       }
       if (!d.name.trim()) return;
       if (p) Object.assign(p, { name: d.name.trim(), accountId: d.accountId, target: num(d.target), due: d.due || '' });
       else state.provisions.push({ id: uid(), name: d.name.trim(), accountId: d.accountId, target: num(d.target), saved: 0, due: d.due || '' });
       save();
-    });
+    }, { editing: !!p, what: () => `la provision « ${p.name} »`, deleteText: () => `Les ${money(p.saved)} mis de côté redeviendront disponibles.` });
   }
 
   function openProvOp(id, op) {
@@ -915,7 +940,7 @@
       };
       if (c) Object.assign(c, v); else state.charges.push({ id: uid(), ...v, paid: {} });
       save(); runAutoCharges();
-    });
+    }, { editing: !!c, what: () => `le mouvement programmé « ${c.label} »` });
   }
 
   function payCharge(id) {
@@ -923,8 +948,9 @@
     const key = monthKey();
     c.paid[key] = recordCharge(c, today(), false); save(); toast(`${c.label} ${c.kind === 'transfer' ? 'viré' : c.kind === 'in' ? 'encaissé' : 'payé'}`);
   }
-  function unpayCharge(id) {
+  async function unpayCharge(id) {
     const c = state.charges.find(x => x.id === id); if (!c) return;
+    if (!await confirmBox(`Annuler « ${c.label} » ce mois-ci ?`, 'L\'opération enregistrée pour ce mois sera supprimée.', 'Annuler l\'opération', true)) return;
     const key = monthKey(); const mid = c.paid[key];
     state.movements = state.movements.filter(m => m.id !== mid);
     // Un retrait automatique annulé est marqué « ignoré » pour ne pas être recréé
@@ -932,9 +958,9 @@
     save();
   }
 
-  function deleteMovement(id) {
+  async function deleteMovement(id) {
     const m = state.movements.find(x => x.id === id); if (!m) return;
-    if (!confirm(`Supprimer « ${m.label || 'Virement'} » (${money(m.amount)}) ?`)) return;
+    if (!await confirmBox(`Supprimer « ${m.label || 'Virement'} » ?`, `${money(m.amount)} le ${fmtDate(m.date)}. Cette action est définitive.`, 'Supprimer', true)) return;
     state.movements = state.movements.filter(x => x.id !== id);
     for (const c of state.charges) for (const k of Object.keys(c.paid)) if (c.paid[k] === id) { if (c.auto) c.paid[k] = 'skip'; else delete c.paid[k]; }
     save();
@@ -956,7 +982,7 @@
         a.initial = num(d['initial_' + a.id]);
       }
       save(); toast('Paramètres enregistrés');
-    });
+    }, { editing: true, what: () => 'les paramètres des comptes' });
   }
 
   // ---------- sauvegarde ----------
@@ -1000,7 +1026,7 @@
     try {
       const data = JSON.parse(await file.text());
       if (!data || !Array.isArray(data.accounts)) throw new Error('format');
-      if (!confirm('Remplacer toutes les données actuelles par cette sauvegarde ?')) return;
+      if (!await confirmBox('Remplacer toutes les données ?', 'Les données actuelles seront remplacées par celles de la sauvegarde.', 'Remplacer', true)) return;
       state = normalize(data); save(); toast('Sauvegarde importée');
     } catch (e) { toast('Fichier de sauvegarde invalide'); }
   }
@@ -1044,7 +1070,7 @@
       }
       if (!charges.length && !provs.length) return toast('Aucune donnée reconnue dans ce fichier');
       const msg = `Feuille « ${name} » :\n• ${charges.length} charge(s) mensuelle(s)\n• ${provs.length} provision(s) à constituer\n\nLes ajouter ? (les éléments déjà présents avec le même nom sont ignorés)`;
-      if (!confirm(msg)) return;
+      if (!await confirmBox('Importer ces éléments ?', msg, 'Importer')) return;
       const haveC = new Set(state.charges.map(c => c.label.toLowerCase()));
       const haveP = new Set(state.provisions.map(p => p.name.toLowerCase()));
       for (const c of charges) if (!haveC.has(c.label.toLowerCase())) state.charges.push({ id: uid(), ...c, accountId: guessAccount(c.label), day: 1, freq: 1, auto: false, since: monthKey(), paid: {} });
@@ -1090,7 +1116,12 @@
       case 'backup-dismiss': try { sessionStorage.setItem('mesdepenses.backupDismissed', '1'); } catch (e) { /* ignore */ } renderBackupBanner(); return;
       case 'new-alert': return openAlert();
       case 'alert-edit': return openAlert(id);
-      case 'alert-toggle': { const al = state.alerts.find(x => x.id === id); if (al) { al.enabled = !al.enabled; al.triggered = false; save(); } return; }
+      case 'alert-toggle': {
+        const al = state.alerts.find(x => x.id === id); if (!al) return;
+        confirmBox(al.enabled ? 'Désactiver cette alerte ?' : 'Réactiver cette alerte ?', `${accName(al.accountId)} sous ${money(al.threshold)}`, al.enabled ? 'Désactiver' : 'Activer')
+          .then(yes => { if (yes) { al.enabled = !al.enabled; al.triggered = false; save(); } });
+        return;
+      }
       case 'notif': return requestNotif();
       case 'check-update': return checkUpdate(true);
       case 'apply-update': return applyUpdate();
@@ -1101,9 +1132,9 @@
       case 'import': return $('#file-json').click();
       case 'import-xlsx': return $('#file-xlsx').click();
       case 'reset':
-        if (confirm('Effacer toutes les données de cet appareil ? Pensez à exporter une sauvegarde avant.')) {
-          state = blankState(); $('#dlg-menu').close('cancel'); save(); toast('Données effacées');
-        }
+        confirmBox('Effacer toutes les données ?', 'Tout sera supprimé de cet appareil. Pensez à exporter une sauvegarde avant.', 'Tout effacer', true).then(yes => {
+          if (yes) { state = blankState(); $('#dlg-menu').close('cancel'); save(); toast('Données effacées'); }
+        });
         return;
     }
   });
