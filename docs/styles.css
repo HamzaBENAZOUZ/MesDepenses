@@ -54,7 +54,7 @@ h2 { font-size: 1.05rem; }
 h3 { font-size: 1.1rem; margin-bottom: 12px; }
 
 .top {
-  position: sticky; top: 0; z-index: 5;
+  position: sticky; top: 0; z-index: 1000;
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: calc(12px + env(safe-area-inset-top)) 16px 12px;
   background: var(--surface);
@@ -132,6 +132,18 @@ dialog {
   width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px);
 }
 dialog::backdrop { background: rgba(0, 0, 0, .45); }
+/* Fenêtres non modales positionnées sous l'en-tête */
+dialog[open] {
+  position: fixed; inset: auto; top: calc(var(--hh, 64px) + 8px); left: 50%; transform: translateX(-50%); margin: 0;
+  max-height: calc(100dvh - var(--hh, 64px) - 16px); overflow: auto; box-shadow: 0 12px 40px rgba(0, 0, 0, .25);
+}
+.veil { position: fixed; left: 0; right: 0; bottom: 0; top: var(--hh, 64px); background: rgba(0, 0, 0, .45); }
+body.layer-open { overflow: hidden; }
+.home-link { display: block; border-radius: 10px; flex: none; }
+.home-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+dialog.confirm { width: min(380px, calc(100vw - 32px)); }
+dialog.confirm .actions { flex-direction: column-reverse; align-items: stretch; }
+dialog.confirm .actions .btn { width: 100%; }
 dialog label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 10px; }
 dialog label > input, dialog label > select { margin-top: 4px; }
 dialog .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; flex-wrap: wrap; }

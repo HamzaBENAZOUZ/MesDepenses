@@ -14,7 +14,7 @@
 <body>
   <header class="top">
     <div class="brand">
-      <img src="icons/logo.png" alt="" class="brand-logo" width="40" height="40">
+      <a href="#" id="home-link" class="home-link" aria-label="Retour à l'accueil"><img src="icons/logo.png" alt="" class="brand-logo" width="40" height="40"></a>
       <div>
         <h1>Mes Dépenses <span id="ver-badge" class="ver" hidden></span></h1>
         <p class="sub">Données stockées uniquement sur cet appareil</p>
@@ -102,6 +102,21 @@
       <div id="dashboard"></div>
     </section>
   </main>
+
+  <div id="veil" class="veil" hidden></div>
+
+  <!-- Confirmation : modifications non enregistrées -->
+  <dialog id="dlg-confirm" class="confirm">
+    <form method="dialog">
+      <h3>Souhaites-tu enregistrer ?</h3>
+      <p class="hint">Tu as des modifications en cours qui ne sont pas encore enregistrées.</p>
+      <div class="actions">
+        <button value="cancel" class="btn ghost">Annuler</button>
+        <button value="discard" class="btn">Ne pas enregistrer</button>
+        <button value="save" class="btn primary">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
 
   <!-- Fiche d'un compte -->
   <dialog id="dlg-account" class="sheet" aria-label="Détail du compte">

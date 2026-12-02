@@ -417,7 +417,7 @@
     openAccountId = id; renderAccountDetail();
     const dlg = $('#dlg-account');
     if (!dlg.open) {
-      dlg.showModal(); dlg.scrollTop = 0;
+      openLayer(dlg); dlg.scrollTop = 0;
       // Entrée d'historique : le bouton retour d'Android ferme la fiche au lieu de quitter l'appli
       try { history.pushState({ fiche: true }, ''); } catch (e) { /* ignore */ }
     }
@@ -740,6 +740,60 @@
     if (selected) select.value = selected;
   }
 
+  // ---------- fenêtres (sous l'en-tête) ----------
+  // Les fenêtres s'ouvrent sous l'en-tête, qui reste visible et cliquable.
+  let layerZ = 40;
+  function syncHeaderHeight() {
+    const h = $('.top').getBoundingClientRect().bottom;
+    document.documentElement.style.setProperty('--hh', `${Math.max(0, Math.round(h))}px`);
+  }
+  function openLayers() { return [...document.querySelectorAll('dialog')].filter(d => d.open); }
+  function syncVeil() {
+    const any = openLayers().length > 0;
+    $('#veil').hidden = !any; document.body.classList.toggle('layer-open', any);
+  }
+  function openLayer(dlg) {
+    syncHeaderHeight();
+    if (!dlg.open) dlg.show();
+    dlg.style.zIndex = String(++layerZ);
+    $('#veil').style.zIndex = String(layerZ - 1);
+    syncVeil();
+    const first = dlg.querySelector('input:not([type=hidden]):not([disabled]), select, textarea');
+    if (first && !('ontouchstart' in window)) first.focus({ preventScroll: true });
+  }
+  function topLayer() { return openLayers().sort((a, b) => (+b.style.zIndex || 0) - (+a.style.zIndex || 0))[0]; }
+  function formSnapshot(form) { return form ? JSON.stringify([...new FormData(form)]) : ''; }
+  function isDirty(dlg) {
+    if (dlg.id === 'dlg-confirm') return false;
+    const form = dlg.querySelector('form');
+    return !!(form && dlg._snapshot !== undefined && formSnapshot(form) !== dlg._snapshot);
+  }
+  function askSave() {
+    return new Promise(resolve => {
+      const d = $('#dlg-confirm');
+      const done = () => { d.removeEventListener('close', done); resolve(d.returnValue || 'cancel'); };
+      d.returnValue = ''; d.addEventListener('close', done); openLayer(d);
+    });
+  }
+  // Logo : retour à l'accueil depuis n'importe où, en proposant d'enregistrer
+  async function goHome() {
+    const dirty = openLayers().filter(isDirty);
+    if (dirty.length) {
+      const choice = await askSave();
+      if (choice === 'cancel') return;
+      if (choice === 'save') {
+        for (const d of dirty.sort((a, b) => (+b.style.zIndex) - (+a.style.zIndex))) {
+          const form = d.querySelector('form'); const ok = form.querySelector('button[value=ok]');
+          if (!form.checkValidity()) { form.reportValidity(); return; }
+          form.requestSubmit(ok);
+        }
+      }
+    }
+    for (const d of openLayers()) if (d.open) d.close('cancel');
+    syncVeil();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   // ---------- dialogues ----------
   function openDialog(dlg, onClose) {
     const form = dlg.querySelector('form');
@@ -749,7 +803,8 @@
     };
     dlg.returnValue = '';
     dlg.addEventListener('close', handler);
-    dlg.showModal();
+    openLayer(dlg);
+    dlg._snapshot = formSnapshot(form); // pour détecter les modifications non enregistrées
   }
 
   function setOnly(dlg, mode) {
@@ -1060,7 +1115,15 @@
   });
   try { history.scrollRestoration = 'manual'; } catch (e) { /* ignore */ }
   window.addEventListener('popstate', () => { const d = $('#dlg-account'); if (d.open) d.close(); });
-  $('#dlg-account').addEventListener('click', e => { if (e.target.id === 'dlg-account') $('#dlg-account').close(); });
+  document.querySelectorAll('dialog').forEach(d => d.addEventListener('close', () => setTimeout(syncVeil, 0)));
+  $('#veil').addEventListener('click', () => { const t = topLayer(); if (t && t.id === 'dlg-account') t.close(); });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    const t = topLayer(); if (!t) return;
+    e.preventDefault(); if (t.id === 'dlg-confirm') t.close('cancel'); else t.close('cancel');
+  });
+  $('#home-link').addEventListener('click', e => { e.preventDefault(); goHome(); });
+  window.addEventListener('resize', syncHeaderHeight);
   $('#hist-filter').addEventListener('change', () => { historyLimit = HISTORY_PAGE; renderHistory(); });
   $('#hist-month').addEventListener('change', () => { historyLimit = HISTORY_PAGE; renderHistory(); });
   let searchTimer;
