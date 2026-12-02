@@ -43,10 +43,10 @@
 
     <section aria-labelledby="h-charges">
       <div class="section-head">
-        <h2 id="h-charges">Charges mensuelles</h2>
+        <h2 id="h-charges">Charges et retraits réguliers</h2>
         <button class="btn small" data-action="new-charge">+ Charge</button>
       </div>
-      <p class="hint">Prélèvements récurrents. « Payer » enregistre la sortie pour le mois en cours.</p>
+      <p class="hint">Prélèvements récurrents. Ceux marqués ⟳ automatique sont retirés tout seuls à leur date ; les autres se règlent avec « Payer ».</p>
       <div id="charges" class="list"></div>
     </section>
 
@@ -143,7 +143,7 @@
   <!-- Charge mensuelle -->
   <dialog id="dlg-charge">
     <form method="dialog" id="form-charge">
-      <h3>Charge mensuelle</h3>
+      <h3>Charge ou retrait régulier</h3>
       <input type="hidden" name="id">
       <label>Libellé
         <input name="label" type="text" required maxlength="60" placeholder="Ex. Crédit voiture">
@@ -154,6 +154,24 @@
       <label>Compte prélevé
         <select name="accountId" required></select>
       </label>
+      <div class="acc-set">
+        <label>Jour du retrait
+          <input name="day" type="number" inputmode="numeric" min="1" max="31" required>
+        </label>
+        <label>Fréquence
+          <select name="freq">
+            <option value="1">Chaque mois</option>
+            <option value="2">Tous les 2 mois</option>
+            <option value="3">Chaque trimestre</option>
+            <option value="6">Chaque semestre</option>
+            <option value="12">Chaque année</option>
+          </select>
+        </label>
+      </div>
+      <label>À partir du mois
+        <input name="since" type="month" required>
+      </label>
+      <label class="check"><input name="auto" type="checkbox"> Retirer automatiquement à la date prévue</label>
       <div class="actions">
         <button value="delete" formnovalidate class="btn danger" data-only="edit">Supprimer</button>
         <button value="cancel" formnovalidate class="btn ghost">Annuler</button>

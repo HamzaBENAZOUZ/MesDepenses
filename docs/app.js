@@ -22,7 +22,9 @@
     accounts: DEFAULT_ACCOUNTS.map(a => ({ ...a })),
     movements: [],   // {id, date, type:'in'|'out'|'transfer', accountId, toAccountId?, amount, label, category}
     provisions: [],  // {id, name, accountId, target, saved, due}
-    charges: [],     // {id, label, amount, accountId, paid: {'2026-12': movementId}}
+    // Charges / retraits réguliers. paid[mois] = id du mouvement, ou 'skip' si ignoré ce mois-là.
+    // auto : retiré automatiquement le jour `day`, tous les `freq` mois à partir de `since`.
+    charges: [],     // {id, label, amount, accountId, day, freq, auto, since:'2026-12', paid: {'2026-12': movementId|'skip'}}
   });
 
   let state = load();
@@ -58,6 +60,8 @@
       charges: (Array.isArray(s.charges) ? s.charges : []).map(c => ({
         id: String(c.id || uid()), label: String(c.label || ''), amount: num(c.amount),
         accountId: String(c.accountId), paid: (c.paid && typeof c.paid === 'object') ? c.paid : {},
+        day: Math.min(31, Math.max(1, parseInt(c.day, 10) || 1)), freq: [1, 2, 3, 6, 12].includes(+c.freq) ? +c.freq : 1,
+        auto: !!c.auto, since: /^\d{4}-\d{2}$/.test(c.since) ? c.since : monthKey(),
       })),
     };
   }
@@ -106,7 +110,46 @@
     return state.provisions.filter(p => p.accountId === accountId).reduce((s, p) => s + p.saved, 0);
   }
   function chargesDue(accountId, key = monthKey()) {
-    return state.charges.filter(c => c.accountId === accountId && !c.paid[key]).reduce((s, c) => s + c.amount, 0);
+    return state.charges.filter(c => c.accountId === accountId && isDueMonth(c, key) && !(key in c.paid)).reduce((s, c) => s + c.amount, 0);
+  }
+
+  // ---------- retraits réguliers ----------
+  const FREQ_LABEL = { 1: 'chaque mois', 2: 'tous les 2 mois', 3: 'chaque trimestre', 6: 'chaque semestre', 12: 'chaque année' };
+  function monthIndex(key) { const [y, m] = key.split('-').map(Number); return y * 12 + (m - 1); }
+  function keyFromIndex(i) { return `${Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}`; }
+  function isDueMonth(c, key) {
+    const d = monthIndex(key) - monthIndex(c.since);
+    return d >= 0 && d % c.freq === 0;
+  }
+  function dueDate(c, key) {
+    const [y, m] = key.split('-').map(Number);
+    const last = new Date(y, m, 0).getDate();
+    return `${key}-${String(Math.min(c.day, last)).padStart(2, '0')}`;
+  }
+  function nextDue(c) {
+    for (let i = monthIndex(monthKey()); i < monthIndex(monthKey()) + 25; i++) {
+      const k = keyFromIndex(i);
+      if (isDueMonth(c, k) && !(k in c.paid)) return dueDate(c, k);
+    }
+    return '';
+  }
+  // Enregistre les retraits automatiques arrivés à échéance, y compris
+  // ceux des mois où l'appli n'a pas été ouverte.
+  function runAutoCharges() {
+    const t = today(); const cur = monthIndex(monthKey()); let n = 0;
+    for (const c of state.charges) {
+      if (!c.auto) continue;
+      for (let i = monthIndex(c.since); i <= cur; i++) {
+        const k = keyFromIndex(i);
+        if (!isDueMonth(c, k) || k in c.paid) continue;
+        const date = dueDate(c, k);
+        if (date > t) continue;
+        const mid = uid();
+        state.movements.push({ id: mid, date, type: 'out', accountId: c.accountId, amount: c.amount, label: c.label, category: 'Retrait automatique' });
+        c.paid[k] = mid; n++;
+      }
+    }
+    if (n) { save(); toast(n === 1 ? '1 retrait automatique enregistré' : `${n} retraits automatiques enregistrés`); }
   }
   function monthFlows(key = monthKey()) {
     let inc = 0, out = 0;
@@ -168,19 +211,29 @@
   function renderCharges() {
     const el = $('#charges'); const key = monthKey();
     if (!state.charges.length) { el.innerHTML = '<div class="empty">Aucune charge. Ajoutez vos prélèvements (crédit immo, assurance…) ou importez votre fichier Excel depuis ⚙︎.</div>'; return; }
-    const total = state.charges.reduce((s, c) => s + c.amount, 0);
-    const left = state.charges.filter(c => !c.paid[key]).reduce((s, c) => s + c.amount, 0);
+    const due = state.charges.filter(c => isDueMonth(c, key));
+    const total = due.reduce((s, c) => s + c.amount, 0);
+    const left = due.filter(c => !(key in c.paid)).reduce((s, c) => s + c.amount, 0);
     el.innerHTML = `<div class="meta hint">${esc(monthLabel(key))} : ${money(total)} au total, <strong>${money(left)}</strong> restant à payer</div>` +
       state.charges.map(c => {
-        const a = acc(c.accountId); const paid = !!c.paid[key];
-        return `<div class="item ${paid ? 'paid' : ''}">
+        const a = acc(c.accountId);
+        const dueNow = isDueMonth(c, key);
+        const st = c.paid[key];
+        const paid = dueNow && st && st !== 'skip', skipped = st === 'skip';
+        const meta = [a ? a.name : '?', `le ${c.day} ${FREQ_LABEL[c.freq]}`];
+        if (c.auto) meta.push('⟳ automatique');
+        if (paid) meta.push(c.auto ? 'retiré ce mois' : 'payé ce mois');
+        else if (skipped) meta.push('ignoré ce mois');
+        else if (!dueNow || c.auto) { const n = nextDue(c); if (n) meta.push(`prochain : ${fmtDate(n)}`); }
+        let btn = '';
+        if (paid) btn = `<button class="btn tiny" data-action="charge-unpay" data-id="${esc(c.id)}">Annuler</button>`;
+        else if (dueNow) btn = `<button class="btn tiny" data-action="charge-pay" data-id="${esc(c.id)}">${c.auto && !skipped ? 'Payer maintenant' : 'Payer'}</button>`;
+        return `<div class="item ${paid || skipped || !dueNow ? 'paid' : ''}">
           <span class="dot" style="--acc:${esc(a?.color || 'var(--primary)')}"></span>
-          <div class="main"><div class="title">${esc(c.label)}</div><div class="meta">${esc(a ? a.name : '?')}${paid ? ' · payé ce mois' : ''}</div></div>
+          <div class="main"><div class="title">${esc(c.label)}</div><div class="meta">${esc(meta.join(' · '))}</div></div>
           <div class="amt">${money(c.amount)}</div>
           <div class="btns">
-            ${paid
-              ? `<button class="btn tiny" data-action="charge-unpay" data-id="${esc(c.id)}">Annuler</button>`
-              : `<button class="btn tiny" data-action="charge-pay" data-id="${esc(c.id)}">Payer</button>`}
+            ${btn}
             <button class="icon-btn" data-action="charge-edit" data-id="${esc(c.id)}" aria-label="Modifier">✎</button>
           </div>
         </div>`;
@@ -350,33 +403,41 @@
     const c = id ? state.charges.find(x => x.id === id) : null;
     fillAccountSelect(f.accountId, c?.accountId || 'bourso');
     f.id.value = c?.id || ''; f.label.value = c?.label || ''; f.amount.value = c?.amount ?? '';
+    f.day.value = c?.day || new Date().getDate(); f.freq.value = String(c?.freq || 1);
+    f.since.value = c?.since || monthKey(); f.auto.checked = c ? c.auto : true;
     setOnly(dlg, c ? 'edit' : 'new');
     openDialog(dlg, (rv, d) => {
       if (rv === 'delete') { state.charges = state.charges.filter(x => x.id !== id); save(); return; }
-      if (c) Object.assign(c, { label: d.label.trim(), amount: num(d.amount), accountId: d.accountId });
-      else state.charges.push({ id: uid(), label: d.label.trim(), amount: num(d.amount), accountId: d.accountId, paid: {} });
-      save();
+      const v = {
+        label: d.label.trim(), amount: num(d.amount), accountId: d.accountId,
+        day: Math.min(31, Math.max(1, parseInt(d.day, 10) || 1)), freq: +d.freq || 1,
+        since: /^\d{4}-\d{2}$/.test(d.since) ? d.since : monthKey(), auto: d.auto === 'on',
+      };
+      if (c) Object.assign(c, v); else state.charges.push({ id: uid(), ...v, paid: {} });
+      save(); runAutoCharges();
     });
   }
 
   function payCharge(id) {
     const c = state.charges.find(x => x.id === id); if (!c) return;
     const key = monthKey(); const mid = uid();
-    state.movements.push({ id: mid, date: today(), type: 'out', accountId: c.accountId, amount: c.amount, label: c.label, category: 'Charge mensuelle' });
+    state.movements.push({ id: mid, date: today(), type: 'out', accountId: c.accountId, amount: c.amount, label: c.label, category: 'Charge' });
     c.paid[key] = mid; save(); toast(`${c.label} payé`);
   }
   function unpayCharge(id) {
     const c = state.charges.find(x => x.id === id); if (!c) return;
     const key = monthKey(); const mid = c.paid[key];
     state.movements = state.movements.filter(m => m.id !== mid);
-    delete c.paid[key]; save();
+    // Un retrait automatique annulé est marqué « ignoré » pour ne pas être recréé
+    if (c.auto) c.paid[key] = 'skip'; else delete c.paid[key];
+    save();
   }
 
   function deleteMovement(id) {
     const m = state.movements.find(x => x.id === id); if (!m) return;
     if (!confirm(`Supprimer « ${m.label || 'Virement'} » (${money(m.amount)}) ?`)) return;
     state.movements = state.movements.filter(x => x.id !== id);
-    for (const c of state.charges) for (const k of Object.keys(c.paid)) if (c.paid[k] === id) delete c.paid[k];
+    for (const c of state.charges) for (const k of Object.keys(c.paid)) if (c.paid[k] === id) { if (c.auto) c.paid[k] = 'skip'; else delete c.paid[k]; }
     save();
   }
 
@@ -460,7 +521,7 @@
       if (!confirm(msg)) return;
       const haveC = new Set(state.charges.map(c => c.label.toLowerCase()));
       const haveP = new Set(state.provisions.map(p => p.name.toLowerCase()));
-      for (const c of charges) if (!haveC.has(c.label.toLowerCase())) state.charges.push({ id: uid(), ...c, accountId: guessAccount(c.label), paid: {} });
+      for (const c of charges) if (!haveC.has(c.label.toLowerCase())) state.charges.push({ id: uid(), ...c, accountId: guessAccount(c.label), day: 1, freq: 1, auto: false, since: monthKey(), paid: {} });
       for (const p of provs) if (!haveP.has(p.name.toLowerCase())) state.provisions.push({ id: uid(), ...p, accountId: 'lcl', saved: 0, due: '' });
       save(); toast('Import Excel terminé : vérifiez les comptes associés');
     } catch (e) { toast(e.message || 'Import Excel impossible'); }
@@ -514,4 +575,7 @@
   });
 
   render();
+  runAutoCharges();
+  // Au retour sur l'appli (téléphone en veille, onglet en arrière-plan)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { state = load(); runAutoCharges(); render(); } });
 })();

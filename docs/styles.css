@@ -170,3 +170,6 @@ table.dash tfoot td { font-weight: 700; border-bottom: 0; }
   .item { flex-wrap: wrap; }
   .item .btns { width: 100%; justify-content: flex-start; }
 }
+
+dialog label.check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: .9rem; }
+dialog label.check input { width: 20px; height: 20px; min-height: 0; margin: 0; flex: none; }
