@@ -25,6 +25,7 @@
 
   <main>
     <div id="alert-banner" class="alert-banner" role="alert" hidden></div>
+    <div id="update-banner" class="update-banner" role="status" hidden></div>
     <section aria-labelledby="h-comptes">
       <div class="section-head">
         <h2 id="h-comptes">Comptes</h2>
@@ -230,6 +231,11 @@
         <legend>Comptes</legend>
         <div id="acc-settings"></div>
         <p class="hint">Le solde de départ est le solde réel du compte au moment où vous commencez à suivre.</p>
+      </fieldset>
+      <fieldset>
+        <legend>Application</legend>
+        <p class="hint" id="app-version"></p>
+        <button type="button" class="btn" data-action="check-update" data-native-only>Rechercher une mise à jour</button>
       </fieldset>
       <fieldset>
         <legend>Sauvegarde</legend>

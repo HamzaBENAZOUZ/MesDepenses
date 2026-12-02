@@ -33,7 +33,18 @@ L'APK est construite automatiquement par GitHub Actions (workflow **APK Android*
 - À chaque modification sur `main`, une **release** est publiée avec `MesDepenses.apk` : onglet **Releases** du dépôt.
 - Sur le téléphone : télécharger `MesDepenses.apk`, l'ouvrir, autoriser « Installer des applications inconnues » pour le navigateur si Android le demande.
 
-### Signature (recommandé, à faire une fois)
+### Mises à jour automatiques
+
+L'application se met à jour toute seule, sans retélécharger l'APK :
+
+- À l'ouverture (et au plus une fois par heure ensuite), elle interroge la dernière release GitHub.
+- Si seul le contenu a changé (cas habituel), elle télécharge `www.zip` (vérifié par empreinte SHA-256) et l'applique au prochain lancement, ou tout de suite avec « Redémarrer maintenant ». Les données locales sont conservées.
+- Si la partie native a changé (nouveau plugin Android), un bandeau propose « Installer » : Android affiche alors son écran d'installation habituel (obligatoire hors Play Store).
+- ⚙︎ → Application → « Rechercher une mise à jour » pour vérifier à la main.
+
+Le module utilisé est [`@capgo/capacitor-updater`](https://github.com/Cap-go/capacitor-updater) en mode manuel : aucun service tiers, aucune statistique envoyée (seul GitHub est contacté).
+
+### Signature (indispensable pour les mises à jour complètes)
 
 Sans configuration, l'APK est signée avec une clé de debug différente à chaque build : Android refuse alors d'installer la nouvelle version par-dessus l'ancienne, et il faut désinstaller (ce qui **efface les données** : exportez d'abord). Pour des mises à jour sans perte, créez une clé une fois :
 

@@ -7,3 +7,4 @@ node_modules/
 # Ne jamais committer de vraies données
 *.xlsx
 mesdepenses-sauvegarde-*.json
+docs/build.json

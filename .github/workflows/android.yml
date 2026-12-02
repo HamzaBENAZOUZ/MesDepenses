@@ -37,6 +37,20 @@ jobs:
       - name: Installer les dépendances
         run: npm ci
 
+      # Empreinte de la partie native : si elle change, l'appli installée doit
+      # télécharger la nouvelle APK ; sinon une mise à jour du contenu suffit.
+      - name: Décrire la version
+        run: |
+          NATIVE_HASH=$(git ls-files -s android package.json package-lock.json capacitor.config.json | sha256sum | cut -c1-16)
+          echo "NATIVE_HASH=$NATIVE_HASH" >> "$GITHUB_ENV"
+          printf '{"version":"%s","nativeHash":"%s"}\n' "$VERSION_NAME" "$NATIVE_HASH" > docs/build.json
+          cat docs/build.json
+
+      - name: Paquet de mise à jour (www.zip)
+        run: |
+          (cd docs && zip -qr "$RUNNER_TEMP/www.zip" . -x '.nojekyll')
+          echo "WWW_SHA256=$(sha256sum "$RUNNER_TEMP/www.zip" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+
       - name: Copier le site dans le projet Android
         run: npx cap sync android
 
@@ -74,7 +88,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: MesDepenses-apk
-          path: ${{ runner.temp }}/MesDepenses.apk
+          path: |
+            ${{ runner.temp }}/MesDepenses.apk
+            ${{ runner.temp }}/www.zip
 
       - name: Publier la release (branche main)
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -82,7 +98,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="v1.0.${{ github.run_number }}"
-          gh release create "$TAG" "$RUNNER_TEMP/MesDepenses.apk" \
+          NOTES="APK Android : téléchargez MesDepenses.apk sur votre téléphone puis ouvrez-le pour l'installer. Les versions déjà installées se mettent à jour toutes seules.
+
+          <!-- meta {\"version\":\"$VERSION_NAME\",\"nativeHash\":\"$NATIVE_HASH\",\"sha256\":\"$WWW_SHA256\"} -->"
+          gh release create "$TAG" "$RUNNER_TEMP/MesDepenses.apk" "$RUNNER_TEMP/www.zip" \
             --title "Mes Dépenses $TAG" \
-            --notes "APK Android. Téléchargez MesDepenses.apk sur votre téléphone puis ouvrez-le pour l'installer." \
+            --notes "$NOTES" \
             --latest

@@ -186,3 +186,10 @@ dialog label.check input { width: 20px; height: 20px; min-height: 0; margin: 0; 
 .month-sum .scroll { overflow-x: auto; }
 .month-sum .hint { margin: 6px 0 0; }
 .month-sum table.dash th, .month-sum table.dash td { white-space: nowrap; }
+
+.update-banner {
+  margin-top: 14px; padding: 10px 12px; border-radius: 12px; font-size: .9rem;
+  background: color-mix(in srgb, var(--primary) 12%, var(--surface)); border: 1px solid var(--primary);
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+.update-banner .btn { margin-left: auto; }

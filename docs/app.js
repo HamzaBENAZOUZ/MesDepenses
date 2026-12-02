@@ -739,6 +739,9 @@
       case 'alert-edit': return openAlert(id);
       case 'alert-toggle': { const al = state.alerts.find(x => x.id === id); if (al) { al.enabled = !al.enabled; al.triggered = false; save(); } return; }
       case 'notif': return requestNotif();
+      case 'check-update': return checkUpdate(true);
+      case 'apply-update': return applyUpdate();
+      case 'install-apk': location.href = b.dataset.url; return;
       case 'export': return exportJson();
       case 'import': return $('#file-json').click();
       case 'import-xlsx': return $('#file-xlsx').click();
@@ -769,10 +772,90 @@
     if (!deferredPrompt) return; deferredPrompt.prompt(); await deferredPrompt.userChoice; deferredPrompt = null; $('#btn-install').hidden = true;
   });
 
+  // ---------- mises à jour de l'APK ----------
+  // Le contenu de l'appli (HTML/CSS/JS) est mis à jour sans réinstaller :
+  // le paquet www.zip de la dernière release GitHub est téléchargé puis
+  // appliqué (même origine, donc les données locales sont conservées).
+  // Si la release change la partie native (plugins Android), l'appli
+  // propose d'installer la nouvelle APK.
+  const REPO = 'HamzaBENAZOUZ/MesDepenses';
+  const NATIVE_HASH_KEY = 'mesdepenses.nativeHash';
+  const upd = { current: '', pending: null, checkedAt: 0, busy: false };
+  function updater(method, opts) {
+    const P = Cap.Plugins && Cap.Plugins.CapacitorUpdater;
+    if (P && typeof P[method] === 'function') return P[method](opts || {});
+    return Cap.nativePromise('CapacitorUpdater', method, opts || {});
+  }
+  function verNum(v) { return String(v || '').replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0).reduce((a, n) => a * 10000 + n, 0); }
+  function showUpdateBanner(html) { const el = $('#update-banner'); el.innerHTML = html; el.hidden = !html; }
+
+  async function initUpdater() {
+    if (!isNative) {
+      $('#app-version').textContent = 'Site web : se met à jour tout seul à chaque ouverture.';
+      document.querySelectorAll('[data-native-only]').forEach(el => { el.hidden = true; });
+      return;
+    }
+    try { await updater('notifyAppReady'); } catch (e) { /* plugin absent (ancienne APK) */ return; }
+    try {
+      const cur = await updater('current');
+      const builtin = !cur.bundle || cur.bundle.version === 'builtin' || cur.bundle.id === 'builtin';
+      upd.current = builtin ? cur.native : cur.bundle.version;
+      if (builtin) {
+        const b = await fetch('build.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+        if (b && b.nativeHash) try { localStorage.setItem(NATIVE_HASH_KEY, b.nativeHash); } catch (e) { /* ignore */ }
+      }
+    } catch (e) { /* ignore */ }
+    $('#app-version').textContent = `Version ${upd.current || '?'}`;
+    checkUpdate(false);
+  }
+
+  async function checkUpdate(manual) {
+    if (!isNative || upd.busy) return;
+    if (!manual && Date.now() - upd.checkedAt < 3600e3) return;
+    upd.busy = true; upd.checkedAt = Date.now();
+    try {
+      const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { cache: 'no-store', headers: { Accept: 'application/vnd.github+json' } });
+      if (!res.ok) throw new Error('GitHub injoignable');
+      const rel = await res.json();
+      const m = /<!--\s*meta\s*(\{[\s\S]*?\})\s*-->/.exec(rel.body || '');
+      const meta = m ? JSON.parse(m[1]) : null;
+      const asset = name => (rel.assets || []).find(a => a.name === name);
+      const latest = (meta && meta.version) || String(rel.tag_name || '').replace(/^v/, '');
+      if (!latest || verNum(latest) <= verNum(upd.current)) {
+        if (manual) toast(`Vous avez la dernière version (${upd.current})`);
+        return;
+      }
+      let myNative = null; try { myNative = localStorage.getItem(NATIVE_HASH_KEY); } catch (e) { /* ignore */ }
+      const apk = asset('MesDepenses.apk'); const zip = asset('www.zip');
+      if (!meta || !zip || (myNative && meta.nativeHash !== myNative)) {
+        // Mise à jour native : il faut installer la nouvelle APK
+        if (apk) showUpdateBanner(`🆕 Version ${esc(latest)} disponible (mise à jour complète). <button class="btn small primary" data-action="install-apk" data-url="${esc(apk.browser_download_url)}">Installer</button>`);
+        return;
+      }
+      if (upd.pending && upd.pending.version === latest) { showReady(); return; }
+      showUpdateBanner(`⬇︎ Téléchargement de la version ${esc(latest)}…`);
+      const bundle = await updater('download', { url: zip.browser_download_url, version: latest, checksum: meta.sha256 || undefined });
+      await updater('next', { id: bundle.id });
+      upd.pending = bundle; showReady();
+    } catch (e) {
+      showUpdateBanner('');
+      if (manual) toast('Vérification impossible : ' + (e.message || 'erreur réseau'));
+    } finally { upd.busy = false; }
+  }
+  function showReady() {
+    showUpdateBanner(`✅ Version ${esc(upd.pending.version)} prête : elle s'appliquera au prochain lancement. <button class="btn small primary" data-action="apply-update">Redémarrer maintenant</button>`);
+  }
+  async function applyUpdate() {
+    if (!upd.pending) return;
+    persist();
+    try { await updater('set', { id: upd.pending.id }); } catch (e) { toast('Impossible d\'appliquer la mise à jour'); }
+  }
+
   render();
   runAutoCharges();
   checkAlerts();
+  initUpdater();
   refreshNativePerm();
   // Au retour sur l'appli (téléphone en veille, onglet en arrière-plan)
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { state = load(); runAutoCharges(); checkAlerts(); render(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { state = load(); runAutoCharges(); checkAlerts(); render(); checkUpdate(false); } });
 })();
