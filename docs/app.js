@@ -1474,6 +1474,15 @@
   window.addEventListener('popstate', () => { for (const d of [$('#dlg-account'), $('#dlg-project')]) if (d.open) d.close(); });
   document.querySelectorAll('dialog').forEach(d => d.addEventListener('close', () => setTimeout(syncVeil, 0)));
   $('#veil').addEventListener('click', () => { const t = topLayer(); if (t && (t.id === 'dlg-account' || t.id === 'dlg-project')) t.close(); });
+  // Touche Entrée / « OK » du clavier dans un champ : le navigateur valide le formulaire avec son
+  // premier bouton, qui est « Supprimer » (même caché). On valide avec « Enregistrer » à la place.
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.isComposing || !(e.target instanceof HTMLInputElement)) return;
+    const form = e.target.form; if (!form || !form.closest('dialog')) return;
+    const ok = form.querySelector('button[value=ok]:not([hidden])');
+    e.preventDefault();
+    if (ok && !ok.closest('[hidden]')) form.requestSubmit(ok);
+  });
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
     const t = topLayer(); if (!t) return;
