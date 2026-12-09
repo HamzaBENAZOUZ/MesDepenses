@@ -30,7 +30,7 @@
     budgets: [],     // {id, category, limit} : plafond mensuel de dépenses par catégorie
     // Projets (onglet Projets), indépendants des soldes des comptes.
     // budget / estimated / final valent null tant qu'ils ne sont pas renseignés.
-    projects: [],    // {id, name, note, currency:'EUR'|'MAD'|…, archived, items: [{id, label, budget, estimated, advance, final}]}
+    projects: [],    // {id, name, note, currency:'EUR'|'MAD'|…, archived, items: [{id, label, budget, estimated, advance, final}], contacts: [{id, name, role, phone, email, note}]}
     meta: { lastBackup: '' },
   });
   const SCHEMA_VERSION = 2;
@@ -94,6 +94,10 @@
           id: String(i.id || uid()), label: String(i.label || ''),
           budget: optNum(i.budget), estimated: optNum(i.estimated), advance: Math.abs(num(i.advance)), final: optNum(i.final),
         })),
+        contacts: (Array.isArray(p.contacts) ? p.contacts : []).map(c => ({
+          id: String(c.id || uid()), name: String(c.name || '').trim(), role: String(c.role || '').trim(),
+          phone: String(c.phone || '').trim(), email: String(c.email || '').trim(), note: String(c.note || '').trim(),
+        })).filter(c => c.name || c.phone || c.email),
       })),
       meta: { lastBackup: s.meta && s.meta.lastBackup ? String(s.meta.lastBackup) : '' },
     };
@@ -667,6 +671,8 @@
       <div class="section-head proj-head"><h4>Dépenses</h4><button class="btn small" data-action="pexp-new" data-id="${esc(p.id)}">+ Dépense</button></div>
       <div class="list">${p.items.length ? p.items.map(i => pexpItem(p, i)).join('') : '<div class="empty">Aucune dépense. Ajoutez-en une avec « + Dépense ».</div>'}</div>
       <p class="hint proj-note">Coût prévu = coût final s'il est connu, sinon coût estimé. Reste à payer = coût prévu − avance.</p>
+      <div class="section-head proj-head"><h4>Contacts fournisseurs</h4><button class="btn small" data-action="pcontact-new" data-id="${esc(p.id)}">+ Contact</button></div>
+      <div class="list">${p.contacts.length ? p.contacts.map(c => contactItem(p, c)).join('') : '<div class="empty">Aucun contact. Ajoutez vos artisans, traiteur, salle… avec « + Contact ».</div>'}</div>
       <button class="btn ${p.archived ? '' : 'ghost'} full" data-action="project-archive" data-id="${esc(p.id)}">${p.archived ? '↺ Réactiver le projet' : '🗄 Archiver le projet (terminé)'}</button>`;
   }
   function pexpItem(p, i) {
@@ -692,6 +698,45 @@
     </div>`;
   }
 
+  // Numéro pour les liens tel: / WhatsApp : chiffres et + seulement ; 00 devient +
+  function telHref(phone) { return phone.replace(/[^\d+]/g, '').replace(/^00/, '+'); }
+  // wa.me veut le numéro international sans le + (le bouton n'est proposé qu'avec un indicatif)
+  function waNumber(phone) { return telHref(phone).replace(/^\+/, ''); }
+  function contactItem(p, c) {
+    const tel = c.phone ? telHref(c.phone) : '';
+    const intl = tel.startsWith('+');
+    const sub = [c.role, c.phone, c.email].filter(Boolean);
+    return `<div class="item contact">
+      <div class="main">
+        <div class="title">${esc(c.name || c.role || c.phone || c.email)}</div>
+        ${sub.length ? `<div class="meta">${sub.map(esc).join(' · ')}</div>` : ''}
+        ${c.note ? `<div class="meta contact-note">${esc(c.note)}</div>` : ''}
+        <div class="contact-btns">
+          ${tel ? `<a class="btn small" href="tel:${esc(tel)}">📞 Appeler</a>` : ''}
+          ${tel && intl ? `<a class="btn small" href="https://wa.me/${esc(waNumber(c.phone))}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ''}
+          ${tel && !intl ? `<a class="btn small" href="sms:${esc(tel)}">💬 SMS</a>` : ''}
+          ${c.email ? `<a class="btn small" href="mailto:${esc(c.email)}?subject=${encodeURIComponent(p.name)}">✉️ Email</a>` : ''}
+        </div>
+      </div>
+      <button class="icon-btn" data-action="pcontact-edit" data-id="${esc(p.id)}" data-item="${esc(c.id)}" aria-label="Modifier le contact">✎</button>
+    </div>`;
+  }
+  function openProjectContact(projectId, contactId) {
+    const p = state.projects.find(x => x.id === projectId); if (!p) return;
+    const c = contactId ? p.contacts.find(x => x.id === contactId) : null;
+    const dlg = $('#dlg-pcontact'); const f = $('#form-pcontact'); f.reset();
+    $('#pcontact-title').textContent = c ? 'Modifier le contact' : `Nouveau contact : ${p.name}`;
+    for (const k of ['name', 'role', 'phone', 'email', 'note']) f[k].value = c?.[k] || '';
+    setOnly(dlg, c ? 'edit' : 'new');
+    openDialog(dlg, (rv, d) => {
+      if (rv === 'delete') { p.contacts = p.contacts.filter(x => x.id !== contactId); save(); toast('Contact supprimé'); return; }
+      const v = {}; for (const k of ['name', 'role', 'phone', 'email', 'note']) v[k] = (d[k] || '').trim();
+      if (!v.name) return;
+      if (c) Object.assign(c, v); else p.contacts.push({ id: uid(), ...v });
+      save(); toast(c ? 'Contact modifié' : 'Contact ajouté');
+    }, { editing: !!c, what: () => `le contact « ${c.name} »` });
+  }
+
   function openProjectForm(id) {
     const dlg = $('#dlg-proj'); const f = $('#form-proj'); f.reset();
     const p = id ? state.projects.find(x => x.id === id) : null;
@@ -708,8 +753,8 @@
       const v = { name: d.name.trim(), note: (d.note || '').trim(), currency: validCur(d.currency) };
       if (!v.name) return;
       if (p) { Object.assign(p, v); save(); }
-      else { const np = { id: uid(), ...v, items: [] }; state.projects.push(np); save(); openProject(np.id); }
-    }, { editing: !!p, what: () => `le projet « ${p.name} »`, deleteText: () => p.items.length ? `Ses ${p.items.length} dépense(s) seront aussi supprimées.` : '' });
+      else { const np = { id: uid(), ...v, items: [], contacts: [] }; state.projects.push(np); save(); openProject(np.id); }
+    }, { editing: !!p, what: () => `le projet « ${p.name} »`, deleteText: () => [p.items.length ? `${p.items.length} dépense(s)` : '', p.contacts.length ? `${p.contacts.length} contact(s)` : ''].filter(Boolean).join(' et ').replace(/^(.+)$/, 'Ses $1 seront aussi supprimés.') });
   }
 
   function openProjectExpense(projectId, itemId) {
@@ -1383,6 +1428,8 @@
       case 'toggle-archived': showArchived = !showArchived; renderProjects(); return;
       case 'pexp-new': return openProjectExpense(id);
       case 'pexp-edit': return openProjectExpense(id, b.dataset.item);
+      case 'pcontact-new': return openProjectContact(id);
+      case 'pcontact-edit': return openProjectContact(id, b.dataset.item);
       case 'new-budget': return openBudget();
       case 'budget-edit': return openBudget(id);
       case 'export-csv': return exportCsv();

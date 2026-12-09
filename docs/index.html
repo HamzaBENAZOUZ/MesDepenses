@@ -212,6 +212,36 @@
     </form>
   </dialog>
 
+  <!-- Contact fournisseur d'un projet -->
+  <dialog id="dlg-pcontact">
+    <form method="dialog" id="form-pcontact">
+      <h3 id="pcontact-title">Contact fournisseur</h3>
+      <label>Nom
+        <input name="name" type="text" required maxlength="60" placeholder="Ex. Traiteur Dupont, M. Martin" autocomplete="off">
+      </label>
+      <label>Métier / prestation
+        <input name="role" type="text" maxlength="60" placeholder="Facultatif (plombier, salle, photographe…)" autocomplete="off">
+      </label>
+      <div class="acc-set">
+        <label>Téléphone
+          <input name="phone" type="tel" inputmode="tel" maxlength="30" placeholder="+33 6 12 34 56 78" autocomplete="off">
+        </label>
+        <label>Email
+          <input name="email" type="email" inputmode="email" maxlength="100" placeholder="nom@exemple.fr" autocomplete="off">
+        </label>
+      </div>
+      <label>Note
+        <textarea name="note" rows="2" maxlength="300" placeholder="Facultatif (adresse, horaires, n° de devis…)"></textarea>
+      </label>
+      <p class="hint">Avec l'indicatif (+33, +212…), le bouton WhatsApp apparaît.</p>
+      <div class="actions">
+        <button value="delete" formnovalidate class="btn danger" data-only="edit">Supprimer</button>
+        <button value="cancel" formnovalidate class="btn ghost">Annuler</button>
+        <button value="ok" class="btn primary">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Mouvement : alimenter / retirer / virement -->
   <dialog id="dlg-move">
     <form method="dialog" id="form-move">
