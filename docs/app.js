@@ -30,7 +30,7 @@
     budgets: [],     // {id, category, limit} : plafond mensuel de dépenses par catégorie
     // Projets (onglet Projets), indépendants des soldes des comptes.
     // budget / estimated / final valent null tant qu'ils ne sont pas renseignés.
-    projects: [],    // {id, name, note, currency:'EUR'|'MAD'|…, items: [{id, label, budget, estimated, advance, final}]}
+    projects: [],    // {id, name, note, currency:'EUR'|'MAD'|…, archived, items: [{id, label, budget, estimated, advance, final}]}
     meta: { lastBackup: '' },
   });
   const SCHEMA_VERSION = 2;
@@ -89,7 +89,7 @@
       })).filter(b => b.category),
       projects: (Array.isArray(s.projects) ? s.projects : []).map(p => ({
         id: String(p.id || uid()), name: String(p.name || 'Projet'), note: String(p.note || ''),
-        currency: /^[A-Z]{3}$/.test(p.currency) ? p.currency : 'EUR',
+        currency: /^[A-Z]{3}$/.test(p.currency) ? p.currency : 'EUR', archived: !!p.archived,
         items: (Array.isArray(p.items) ? p.items : []).map(i => ({
           id: String(i.id || uid()), label: String(i.label || ''),
           budget: optNum(i.budget), estimated: optNum(i.estimated), advance: Math.abs(num(i.advance)), final: optNum(i.final),
@@ -581,33 +581,38 @@
     if (remember) try { localStorage.setItem('mesdepenses.tab', currentTab); } catch (e) { /* ignore */ }
   }
 
+  let showArchived = false;
   function renderProjects() {
     const el = $('#projects');
     const tot = $('#projects-total');
-    if (!state.projects.length) {
-      tot.innerHTML = '';
-      el.innerHTML = '<div class="empty">Aucun projet. Ex. « Travaux cuisine », « Mariage », « Voyage Japon ».</div>';
-      return;
-    }
-    const all = state.projects.map(projectTotals);
-    // Un total par devise : on n'additionne jamais des euros et des dirhams
-    const curs = [...new Set(state.projects.map(p => p.currency))];
-    tot.innerHTML = state.projects.length > 1 ? curs.map(cur => {
-      const ts = all.filter((t, n) => state.projects[n].currency === cur);
+    const active = state.projects.filter(p => !p.archived);
+    const archived = state.projects.filter(p => p.archived);
+    // Totaux : projets en cours seulement. Un total par devise : on n'additionne jamais des euros et des dirhams
+    const all = active.map(projectTotals);
+    const curs = [...new Set(active.map(p => p.currency))];
+    tot.innerHTML = active.length > 1 ? curs.map(cur => {
+      const ts = all.filter((t, n) => active[n].currency === cur);
       if (ts.length < 2 && curs.length === 1) return '';
       const sum = k => num(ts.reduce((s, t) => s + t[k], 0));
       return `<div class="dash-total proj-total">
-        <div class="k">Reste à payer, ${curs.length > 1 ? `projets en ${esc(cur)}` : 'tous projets'}</div><div class="v">${moneyIn(sum('remaining'), cur)}</div>
+        <div class="k">Reste à payer, ${curs.length > 1 ? `projets en ${esc(cur)}` : 'projets en cours'}</div><div class="v">${moneyIn(sum('remaining'), cur)}</div>
         <div class="s"><span>Coût prévu ${moneyIn(sum('cost'), cur)}</span><span>Déjà avancé ${moneyIn(sum('advance'), cur)}</span></div>
       </div>`;
     }).join('') : '';
-    el.innerHTML = state.projects.map((p, n) => {
-      const t = all[n]; projCur = p.currency;
-      const meta = [t.n === 1 ? '1 dépense' : `${t.n} dépenses`];
-      if (t.hasBudget) meta.push(`budget ${m(t.budget)}`);
-      if (t.overBudget) meta.push(`⚠︎ dépasse de ${m(t.overBudget)}`);
-      else if (t.cost > 0 && t.remaining === 0) meta.push('✓ tout est payé');
-      return `<article class="item prov project ${t.overBudget ? 'over' : ''}" data-action="project-open" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="Voir le projet ${esc(p.name)}">
+    const list = active.length ? active.map((p, n) => projectCard(p, all[n])).join('')
+      : `<div class="empty">${archived.length ? 'Aucun projet en cours.' : 'Aucun projet. Ex. « Travaux cuisine », « Mariage », « Voyage Japon ».'}</div>`;
+    const arch = archived.length ? `<button class="btn ghost full" data-action="toggle-archived" aria-expanded="${showArchived}">${showArchived ? '▾' : '▸'} Projets archivés (${archived.length})</button>
+      ${showArchived ? archived.map(p => projectCard(p, projectTotals(p))).join('') : ''}` : '';
+    el.innerHTML = list + arch;
+  }
+  function projectCard(p, t) {
+    projCur = p.currency;
+    const meta = [t.n === 1 ? '1 dépense' : `${t.n} dépenses`];
+    if (p.archived) meta.unshift('🗄 archivé');
+    if (t.hasBudget) meta.push(`budget ${m(t.budget)}`);
+    if (t.overBudget) meta.push(`⚠︎ dépasse de ${m(t.overBudget)}`);
+    else if (t.cost > 0 && t.remaining === 0) meta.push('✓ tout est payé');
+    return `<article class="item prov project ${t.overBudget ? 'over' : ''} ${p.archived ? 'archived' : ''}" data-action="project-open" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="Voir le projet ${esc(p.name)}">
         <div class="main">
           <div class="title">${esc(p.name)}</div>
           <div class="meta">${esc(meta.join(' · '))}</div>
@@ -620,7 +625,18 @@
         </div>
         <span class="chev" aria-hidden="true">›</span>
       </article>`;
-    }).join('');
+  }
+
+  async function toggleArchive(id) {
+    const p = state.projects.find(x => x.id === id); if (!p) return;
+    if (!p.archived) {
+      const t = projectTotals(p); projCur = p.currency;
+      const text = t.remaining > 0 ? `Il reste ${m(t.remaining)} à payer sur ce projet. ` : '';
+      if (!await confirmBox(`Archiver « ${p.name} » ?`, text + 'Il sera rangé dans « Projets archivés » et ne comptera plus dans les totaux. Tu pourras le réactiver.', 'Archiver')) return;
+    }
+    p.archived = !p.archived;
+    $('#dlg-project').close();
+    save(); toast(p.archived ? 'Projet archivé' : 'Projet réactivé');
   }
 
   let openProjectId = null;
@@ -636,7 +652,7 @@
     const p = state.projects.find(x => x.id === openProjectId); if (!p) { $('#dlg-project').close(); return; }
     const t = projectTotals(p); projCur = p.currency;
     $('#project-detail').innerHTML = `
-      <div class="acc-head"><div class="main"><h3>${esc(p.name)}</h3><div class="role">${esc([p.currency !== 'EUR' ? `Montants en ${curName(p.currency)}` : '', p.note].filter(Boolean).join(' · '))}</div></div>
+      <div class="acc-head"><div class="main"><h3>${esc(p.name)}</h3><div class="role">${esc([p.archived ? 'Archivé' : '', p.currency !== 'EUR' ? `Montants en ${curName(p.currency)}` : '', p.note].filter(Boolean).join(' · '))}</div></div>
         <button class="icon-btn" data-action="project-edit" data-id="${esc(p.id)}" aria-label="Modifier le projet">✎</button></div>
       <div class="detail-stats proj-detail-stats">
         <div class="stat"><div class="k">Budget</div><div class="v">${t.hasBudget ? m(t.budget) : '—'}</div></div>
@@ -650,7 +666,8 @@
       <p class="hint proj-paid">${t.paidPct} % du coût prévu (${m(t.cost)}) déjà payé</p>` : ''}
       <div class="section-head proj-head"><h4>Dépenses</h4><button class="btn small" data-action="pexp-new" data-id="${esc(p.id)}">+ Dépense</button></div>
       <div class="list">${p.items.length ? p.items.map(i => pexpItem(p, i)).join('') : '<div class="empty">Aucune dépense. Ajoutez-en une avec « + Dépense ».</div>'}</div>
-      <p class="hint proj-note">Coût prévu = coût final s'il est connu, sinon coût estimé. Reste à payer = coût prévu − avance.</p>`;
+      <p class="hint proj-note">Coût prévu = coût final s'il est connu, sinon coût estimé. Reste à payer = coût prévu − avance.</p>
+      <button class="btn ${p.archived ? '' : 'ghost'} full" data-action="project-archive" data-id="${esc(p.id)}">${p.archived ? '↺ Réactiver le projet' : '🗄 Archiver le projet (terminé)'}</button>`;
   }
   function pexpItem(p, i) {
     const c = itemCalc(i); projCur = p.currency;
@@ -1362,6 +1379,8 @@
       case 'project-open': return openProject(id);
       case 'project-close': $('#dlg-project').close(); return;
       case 'project-edit': return openProjectForm(id);
+      case 'project-archive': return toggleArchive(id);
+      case 'toggle-archived': showArchived = !showArchived; renderProjects(); return;
       case 'pexp-new': return openProjectExpense(id);
       case 'pexp-edit': return openProjectExpense(id, b.dataset.item);
       case 'new-budget': return openBudget();

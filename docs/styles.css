@@ -323,3 +323,5 @@ dialog.sheet .acc-head .main { flex: 1; min-width: 0; }
 .proj-detail-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .proj-detail-stats .stat { min-width: 0; }
 .proj-detail-stats .v { line-height: 1.25; }
+.project.archived { opacity: .7; }
+#projects > .btn.full { margin-top: 4px; text-align: left; color: var(--muted); }
