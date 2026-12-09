@@ -30,10 +30,11 @@
     budgets: [],     // {id, category, limit} : plafond mensuel de dépenses par catégorie
     // Projets (onglet Projets), indépendants des soldes des comptes.
     // budget / estimated / final valent null tant qu'ils ne sont pas renseignés.
-    projects: [],    // {id, name, note, currency:'EUR'|'MAD'|…, archived, items: [{id, label, budget, estimated, advance, final}], contacts: [{id, name, role, phone, email, note}]}
+    // advance = somme des paiements (gardé dans les données pour les anciennes versions et l'export).
+    projects: [],    // {id, name, note, currency:'EUR'|'MAD'|…, archived, items: [{id, label, budget, estimated, advance, final, payments: [{id, date, amount, note}]}], contacts: [{id, name, role, phone, email, note}]}
     meta: { lastBackup: '' },
   });
-  const SCHEMA_VERSION = 2;
+  const SCHEMA_VERSION = 3;
 
   let state = load();
   let historyLimit = HISTORY_PAGE;
@@ -90,9 +91,12 @@
       projects: (Array.isArray(s.projects) ? s.projects : []).map(p => ({
         id: String(p.id || uid()), name: String(p.name || 'Projet'), note: String(p.note || ''),
         currency: /^[A-Z]{3}$/.test(p.currency) ? p.currency : 'EUR', archived: !!p.archived,
-        items: (Array.isArray(p.items) ? p.items : []).map(i => ({
+        items: (Array.isArray(p.items) ? p.items : []).map(i => withPayments({
           id: String(i.id || uid()), label: String(i.label || ''),
-          budget: optNum(i.budget), estimated: optNum(i.estimated), advance: Math.abs(num(i.advance)), final: optNum(i.final),
+          budget: optNum(i.budget), estimated: optNum(i.estimated), final: optNum(i.final),
+          // Anciennes données sans détail : l'avance devient un paiement daté du jour de la migration
+          payments: Array.isArray(i.payments) ? normPayments(i.payments)
+            : Math.abs(num(i.advance)) > 0 ? [{ id: uid(), date: today(), amount: Math.abs(num(i.advance)), note: '' }] : [],
         })),
         contacts: (Array.isArray(p.contacts) ? p.contacts : []).map(c => ({
           id: String(c.id || uid()), name: String(c.name || '').trim(), role: String(c.role || '').trim(),
@@ -102,6 +106,15 @@
       meta: { lastBackup: s.meta && s.meta.lastBackup ? String(s.meta.lastBackup) : '' },
     };
   }
+
+  function normPayments(list) {
+    return list.map(x => ({
+      id: String(x.id || uid()), date: /^\d{4}-\d{2}-\d{2}$/.test(x.date) ? x.date : today(),
+      amount: Math.abs(num(x.amount)), note: String(x.note || '').trim(),
+    })).filter(x => x.amount > 0).sort((a, b) => a.date.localeCompare(b.date));
+  }
+  // Recalcule l'avance d'une dépense de projet à partir de ses paiements
+  function withPayments(i) { i.advance = num(i.payments.reduce((s, x) => s + x.amount, 0)); return i; }
 
   function persist() {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); return true; }
@@ -670,7 +683,7 @@
       <p class="hint proj-paid">${t.paidPct} % du coût prévu (${m(t.cost)}) déjà payé</p>` : ''}
       <div class="section-head proj-head"><h4>Dépenses</h4><button class="btn small" data-action="pexp-new" data-id="${esc(p.id)}">+ Dépense</button></div>
       <div class="list">${p.items.length ? p.items.map(i => pexpItem(p, i)).join('') : '<div class="empty">Aucune dépense. Ajoutez-en une avec « + Dépense ».</div>'}</div>
-      <p class="hint proj-note">Coût prévu = coût final s'il est connu, sinon coût estimé. Reste à payer = coût prévu − avance.</p>
+      <p class="hint proj-note">Coût prévu = coût final s'il est connu, sinon coût estimé. Reste à payer = coût prévu − total des paiements.</p>
       <div class="section-head proj-head"><h4>Contacts fournisseurs</h4><button class="btn small" data-action="pcontact-new" data-id="${esc(p.id)}">+ Contact</button></div>
       <div class="list">${p.contacts.length ? p.contacts.map(c => contactItem(p, c)).join('') : '<div class="empty">Aucun contact. Ajoutez vos artisans, traiteur, salle… avec « + Contact ».</div>'}</div>
       <button class="btn ${p.archived ? '' : 'ghost'} full" data-action="project-archive" data-id="${esc(p.id)}">${p.archived ? '↺ Réactiver le projet' : '🗄 Archiver le projet (terminé)'}</button>`;
@@ -693,6 +706,8 @@
           <div><span class="k">Coût final</span><strong>${optM(i.final)}</strong></div>
         </div>
         ${flags.length ? `<div class="meta">${flags.join(' · ')}</div>` : ''}
+        ${i.payments.length ? `<details class="pays"><summary>${i.payments.length} paiement${i.payments.length > 1 ? 's' : ''}</summary>
+          <ul>${i.payments.map(x => `<li><span>${fmtDate(x.date)}</span><strong>${m(x.amount)}</strong>${x.note ? `<em>${esc(x.note)}</em>` : ''}</li>`).join('')}</ul></details>` : ''}
       </div>
       <button class="icon-btn" data-action="pexp-edit" data-id="${esc(p.id)}" data-item="${esc(i.id)}" aria-label="Modifier">✎</button>
     </div>`;
@@ -764,13 +779,30 @@
     $('#pexp-title').textContent = i ? 'Modifier la dépense' : `Nouvelle dépense : ${p.name}`;
     f.label.value = i?.label || '';
     for (const k of ['budget', 'estimated', 'final']) f[k].value = i?.[k] ?? '';
-    f.advance.value = i && i.advance ? i.advance : '';
+    const box = $('#pexp-pays');
+    const addRow = (x = {}) => {
+      const row = document.createElement('div'); row.className = 'pay-row';
+      row.innerHTML = `<input name="pay_date" type="date" required aria-label="Date du paiement">
+        <input name="pay_amount" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Montant" aria-label="Montant du paiement">
+        <input name="pay_note" type="text" maxlength="60" placeholder="Note, mode (facultatif)" aria-label="Note du paiement">
+        <button type="button" class="icon-btn" data-pay-del aria-label="Retirer ce paiement">✕</button>`;
+      row.children[0].value = x.date || today(); row.children[1].value = x.amount ?? ''; row.children[2].value = x.note || '';
+      box.appendChild(row); return row;
+    };
+    const readPays = () => normPayments([...box.querySelectorAll('.pay-row')].map(r => ({ date: r.children[0].value, amount: r.children[1].value, note: r.children[2].value })));
+    box.innerHTML = '';
+    (i ? i.payments : []).forEach(x => addRow(x));
+    if (!box.children.length) addRow();
+    $('#pexp-pay-add').onclick = () => { addRow().children[1].focus(); calc(); };
+    box.onclick = e => { const b = e.target.closest('[data-pay-del]'); if (!b) return; b.closest('.pay-row').remove(); if (!box.children.length) addRow(); calc(); };
     const calc = () => {
-      const c = itemCalc({ budget: optNum(f.budget.value), estimated: optNum(f.estimated.value), final: optNum(f.final.value), advance: Math.abs(num(f.advance.value)) });
+      const pays = readPays();
+      $('#pexp-pay-total').textContent = pays.length > 1 ? `Total payé : ${m(num(pays.reduce((s, x) => s + x.amount, 0)))}` : '';
+      const c = itemCalc(withPayments({ budget: optNum(f.budget.value), estimated: optNum(f.estimated.value), final: optNum(f.final.value), payments: pays }));
       const el = $('#pexp-calc');
       if (c.cost === null) { el.innerHTML = '<span class="k">Reste à payer</span><strong>—</strong><span class="hint">Renseignez le coût estimé ou le coût final.</span>'; return; }
       el.innerHTML = `<span class="k">Reste à payer</span><strong class="${c.remaining > 0 ? 'out' : ''}">${m(c.remaining)}</strong>
-        <span class="hint">Coût ${c.basis} ${m(c.cost)} − avance${c.overpaid ? ` · avance supérieure au coût de ${m(c.overpaid)}` : ''}${c.overBudget ? ` · <span class="neg">dépasse le budget de ${m(c.overBudget)}</span>` : ''}</span>`;
+        <span class="hint">Coût ${c.basis} ${m(c.cost)} − paiements${c.overpaid ? ` · avance supérieure au coût de ${m(c.overpaid)}` : ''}${c.overBudget ? ` · <span class="neg">dépasse le budget de ${m(c.overBudget)}</span>` : ''}</span>`;
     };
     projCur = p.currency; const sym = curSymbol(p.currency);
     f.querySelectorAll('[data-cur]').forEach(el => { el.textContent = sym; });
@@ -778,7 +810,7 @@
     setOnly(dlg, i ? 'edit' : 'new');
     openDialog(dlg, (rv, d) => {
       if (rv === 'delete') { p.items = p.items.filter(x => x.id !== itemId); save(); return; }
-      const v = { label: d.label.trim(), budget: optNum(d.budget), estimated: optNum(d.estimated), advance: Math.abs(num(d.advance)), final: optNum(d.final) };
+      const v = withPayments({ label: d.label.trim(), budget: optNum(d.budget), estimated: optNum(d.estimated), final: optNum(d.final), payments: readPays() });
       if (!v.label) return;
       if (i) Object.assign(i, v); else p.items.push({ id: uid(), ...v });
       save(); toast(i ? 'Dépense modifiée' : 'Dépense ajoutée');

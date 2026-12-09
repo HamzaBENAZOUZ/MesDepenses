@@ -196,13 +196,15 @@
         <label>Coût estimé (<span data-cur>€</span>)
           <input name="estimated" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Devis">
         </label>
-        <label>Avance (<span data-cur>€</span>)
-          <input name="advance" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Déjà payé">
-        </label>
         <label>Coût final (<span data-cur>€</span>)
           <input name="final" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Facture">
         </label>
       </div>
+      <fieldset class="pays-edit">
+        <legend>Paiements (<span data-cur>€</span>)</legend>
+        <div id="pexp-pays"></div>
+        <div class="pays-foot"><button type="button" class="btn small" id="pexp-pay-add">+ Paiement</button><span class="hint" id="pexp-pay-total"></span></div>
+      </fieldset>
       <div class="pexp-calc" id="pexp-calc" aria-live="polite"></div>
       <div class="actions">
         <button value="delete" formnovalidate class="btn danger" data-only="edit">Supprimer</button>
