@@ -24,12 +24,18 @@
       <button id="btn-install" class="btn ghost" hidden>Installer</button>
       <button id="btn-menu" class="btn ghost" aria-label="Paramètres">⚙︎</button>
     </div>
+    <nav class="tabs" role="tablist" aria-label="Rubriques">
+      <button class="tab" role="tab" id="tab-banques" data-action="tab" data-tab="banques" aria-controls="view-banques" aria-selected="true">🏦 Banques</button>
+      <button class="tab" role="tab" id="tab-projets" data-action="tab" data-tab="projets" aria-controls="view-projets" aria-selected="false">📁 Projets</button>
+    </nav>
   </header>
 
   <main>
     <div id="alert-banner" class="alert-banner" role="alert" hidden></div>
     <div id="update-banner" class="update-banner" role="status" hidden></div>
     <div id="backup-banner" class="update-banner" role="status" hidden></div>
+
+    <div id="view-banques" class="view" role="tabpanel" aria-labelledby="tab-banques">
     <section aria-labelledby="h-comptes">
       <div class="section-head">
         <h2 id="h-comptes">Comptes</h2>
@@ -101,6 +107,19 @@
       <h2 id="h-dash">Ce qu'il me reste</h2>
       <div id="dashboard"></div>
     </section>
+    </div>
+
+    <div id="view-projets" class="view" role="tabpanel" aria-labelledby="tab-projets" hidden>
+      <section aria-labelledby="h-projets">
+        <div class="section-head">
+          <h2 id="h-projets">Projets</h2>
+          <button class="btn small" data-action="new-project">+ Projet</button>
+        </div>
+        <p class="hint">Travaux, mariage, voyage… Pour chaque dépense du projet : le budget prévu, le coût estimé (devis), l'avance déjà versée et le coût final une fois la facture reçue. Le reste à payer se calcule tout seul. Ces montants ne touchent pas aux soldes des comptes.</p>
+        <div id="projects-total"></div>
+        <div id="projects" class="list"></div>
+      </section>
+    </div>
   </main>
 
   <div id="veil" class="veil" hidden></div>
@@ -134,6 +153,60 @@
   <dialog id="dlg-account" class="sheet" aria-label="Détail du compte">
     <button class="btn small back" data-action="account-close">← Retour</button>
     <div id="account-detail"></div>
+  </dialog>
+
+  <!-- Fiche d'un projet -->
+  <dialog id="dlg-project" class="sheet" aria-label="Détail du projet">
+    <button class="btn small back" data-action="project-close">← Retour</button>
+    <div id="project-detail"></div>
+  </dialog>
+
+  <!-- Projet : nom -->
+  <dialog id="dlg-proj">
+    <form method="dialog" id="form-proj">
+      <h3>Projet</h3>
+      <label>Nom
+        <input name="name" type="text" required maxlength="60" placeholder="Ex. Travaux cuisine">
+      </label>
+      <label>Note
+        <input name="note" type="text" maxlength="120" placeholder="Facultatif (artisan, adresse…)">
+      </label>
+      <div class="actions">
+        <button value="delete" formnovalidate class="btn danger" data-only="edit">Supprimer</button>
+        <button value="cancel" formnovalidate class="btn ghost">Annuler</button>
+        <button value="ok" class="btn primary">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Dépense d'un projet -->
+  <dialog id="dlg-pexp">
+    <form method="dialog" id="form-pexp">
+      <h3 id="pexp-title">Dépense du projet</h3>
+      <label>Dépense
+        <input name="label" type="text" required maxlength="60" placeholder="Ex. Plombier, carrelage…">
+      </label>
+      <div class="acc-set">
+        <label>Budget (€)
+          <input name="budget" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Facultatif">
+        </label>
+        <label>Coût estimé (€)
+          <input name="estimated" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Devis">
+        </label>
+        <label>Avance (€)
+          <input name="advance" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Déjà payé">
+        </label>
+        <label>Coût final (€)
+          <input name="final" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Facture">
+        </label>
+      </div>
+      <div class="pexp-calc" id="pexp-calc" aria-live="polite"></div>
+      <div class="actions">
+        <button value="delete" formnovalidate class="btn danger" data-only="edit">Supprimer</button>
+        <button value="cancel" formnovalidate class="btn ghost">Annuler</button>
+        <button value="ok" class="btn primary">Enregistrer</button>
+      </div>
+    </form>
   </dialog>
 
   <!-- Mouvement : alimenter / retirer / virement -->
