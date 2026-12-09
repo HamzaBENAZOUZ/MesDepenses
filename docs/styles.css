@@ -332,3 +332,122 @@ dialog.sheet .acc-head .main { flex: 1; min-width: 0; }
 .contact-note { white-space: pre-line; margin-top: 2px; }
 .contact-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .contact-btns .btn { text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
+
+/* ---------- Icônes vectorielles (remplacent les symboles texte) ---------- */
+.ico { width: 20px; height: 20px; fill: currentColor; display: block; flex: none; }
+.btn.icon-only { display: inline-flex; align-items: center; justify-content: center; padding: 8px; min-width: 40px; }
+.btn.back { display: inline-flex; align-items: center; gap: 6px; }
+.btn.back .ico { width: 18px; height: 18px; }
+.icon-btn[data-action$="-edit"], .icon-btn[data-action$="-delete"] {
+  font-size: 0; width: 36px; height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%;
+}
+.icon-btn[data-action$="-edit"]::before, .icon-btn[data-action$="-delete"]::before {
+  content: ""; width: 20px; height: 20px; background: currentColor;
+  -webkit-mask: var(--ico) center / contain no-repeat; mask: var(--ico) center / contain no-repeat;
+}
+.icon-btn[data-action$="-edit"] { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 17.25V21h3.75L17.81 9.94l-3.75-3.75zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75z'/%3E%3C/svg%3E"); }
+.icon-btn[data-action$="-delete"] { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6zM19 4h-3.5l-1-1h-5l-1 1H5v2h14z'/%3E%3C/svg%3E"); }
+.bottom-nav { display: none; }
+
+/* ---------- Appli Android : apparence d'appli native ----------
+   html.native est posé au démarrage dans l'APK seulement ; le site web ne change pas.
+   --sat / --sab : hauteur de la barre d'état et de la barre de navigation Android. */
+html.native { overscroll-behavior: none; }
+html.native body {
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none;
+  -webkit-user-select: none; user-select: none;
+  padding-bottom: calc(var(--sab, 0px) + 96px);
+}
+html.native input, html.native textarea, html.native select { -webkit-user-select: text; user-select: text; }
+html.native body::after { display: none; }
+
+/* Barre du haut compacte, prolongée sous la barre d'état */
+html.native .top { padding: calc(var(--sat, 0px) + 10px) 16px 10px; row-gap: 0; }
+html.native .top .sub, html.native .top .tabs, html.native #btn-menu, html.native .ver { display: none !important; }
+html.native h1 { font-size: 1.3rem; font-weight: 600; }
+html.native .brand-logo { width: 32px; height: 32px; }
+html.native .top-actions:empty, html.native #btn-install[hidden] { display: none; }
+
+/* Barre d'onglets en bas (style Material) */
+html.native .bottom-nav {
+  display: grid; grid-template-columns: repeat(3, 1fr);
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 1000;
+  padding: 10px 8px calc(var(--sab, 0px) + 10px);
+  background: var(--surface); border-top: 1px solid var(--border);
+}
+.bn {
+  appearance: none; border: 0; background: transparent; font: inherit; color: var(--muted); cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0; font-size: .75rem; font-weight: 600;
+}
+.bn-ico { width: 60px; height: 32px; border-radius: 16px; display: flex; align-items: center; justify-content: center; transition: background-color .2s; }
+.bn .ico { width: 24px; height: 24px; }
+.bn[aria-selected="true"] { color: var(--text); }
+.bn[aria-selected="true"] .bn-ico { background: color-mix(in srgb, var(--primary) 20%, transparent); color: var(--primary); }
+.bn:focus-visible .bn-ico { outline: 2px solid var(--primary); }
+
+/* Retour tactile à l'appui au lieu du survol (souris) */
+html.native .btn:hover { background: var(--surface); }
+html.native .btn.ghost:hover { background: transparent; }
+html.native .btn.primary:hover { background: var(--primary); }
+html.native .btn.danger-fill:hover { background: var(--neg); }
+html.native .icon-btn:hover { background: none; color: var(--muted); }
+html.native .btn, html.native .icon-btn, html.native .acc, html.native .project, html.native .item, html.native .bn-ico {
+  transition: transform .12s ease, filter .12s ease, background-color .2s;
+}
+html.native .btn:active, html.native .icon-btn:active, html.native .acc[data-action]:active, html.native .project:active { transform: scale(.97); filter: brightness(.93); }
+html.native .icon-btn:active { background: var(--surface-2); }
+html.native .bn:active .bn-ico { background: color-mix(in srgb, var(--primary) 28%, transparent); }
+
+/* Changement d'onglet en fondu */
+html.native .view:not([hidden]) { animation: md-fade .22s ease-out; }
+
+/* Formulaires : feuilles qui montent du bas de l'écran */
+html.native .veil { top: 0; animation: md-fade .2s ease-out; }
+html.native dialog[open]:not(.sheet):not(.confirm) {
+  inset: auto 0 0 0; transform: none; margin: 0; width: auto; max-width: none;
+  border: 0; border-radius: 24px 24px 0 0; padding: 26px 18px calc(18px + var(--sab, 0px));
+  max-height: calc(100dvh - var(--sat, 0px) - 24px);
+  box-shadow: 0 -8px 30px rgba(0, 0, 0, .18);
+  animation: md-sheet-up .28s cubic-bezier(.2, 0, 0, 1);
+}
+html.native dialog[open]:not(.sheet):not(.confirm)::before {
+  content: ""; position: absolute; top: 10px; left: 50%; width: 36px; height: 4px; margin-left: -18px;
+  border-radius: 2px; background: var(--border);
+}
+html.native dialog .actions .btn { min-height: 44px; }
+
+/* Confirmations : boîte de dialogue centrée */
+html.native dialog.confirm[open] {
+  top: 50%; transform: translate(-50%, -50%); border: 0; border-radius: 28px; padding: 24px;
+  animation: md-pop .2s cubic-bezier(.2, 0, 0, 1);
+}
+
+/* Fiche d'un compte / d'un projet : page plein écran qui glisse depuis la droite */
+html.native dialog.sheet[open] {
+  inset: 0; transform: none; margin: 0; width: 100%; max-width: none; height: 100%; max-height: none;
+  border: 0; border-radius: 0; box-shadow: none; padding: 0 16px calc(24px + var(--sab, 0px));
+  animation: md-page-in .26s cubic-bezier(.2, 0, 0, 1);
+}
+html.native dialog.sheet .back {
+  position: sticky; top: 0; z-index: 3; display: flex; width: calc(100% + 32px); margin: 0 -16px 12px;
+  min-height: calc(56px + var(--sat, 0px)); padding: var(--sat, 0px) 16px 0; justify-content: flex-start; gap: 12px;
+  border: 0; border-radius: 0; background: var(--surface); box-shadow: 0 1px 0 var(--border); font-size: 1rem;
+}
+html.native dialog.sheet .back:active { transform: none; filter: none; background: var(--surface-2); }
+html.native dialog.sheet .back .ico { width: 24px; height: 24px; }
+
+/* Message bref : barre en bas, au-dessus des onglets */
+html.native #toast {
+  left: 16px; right: 16px; transform: none; max-width: none; border-radius: 8px; padding: 14px 16px;
+  bottom: calc(var(--sab, 0px) + 84px); box-shadow: 0 4px 16px rgba(0, 0, 0, .25); z-index: 2000;
+}
+html.native body.layer-open #toast { bottom: calc(var(--sab, 0px) + 16px); }
+
+@keyframes md-fade { from { opacity: 0; } }
+@keyframes md-sheet-up { from { transform: translateY(100%); } }
+@keyframes md-page-in { from { transform: translateX(32px); opacity: 0; } }
+@keyframes md-pop { from { opacity: 0; scale: .92; } }
+@media (prefers-reduced-motion: reduce) {
+  html.native *, html.native *::before { animation: none !important; transition: none !important; }
+}
