@@ -592,7 +592,7 @@
   let currentTab = 'banques';
   function setTab(tab, remember = true) {
     currentTab = tab === 'projets' ? 'projets' : 'banques';
-    document.querySelectorAll('.tabs .tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === currentTab)));
+    document.querySelectorAll('.tabs .tab, .bottom-nav .bn[data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === currentTab)));
     $('#view-banques').hidden = currentTab !== 'banques';
     $('#view-projets').hidden = currentTab !== 'projets';
     if (remember) try { localStorage.setItem('mesdepenses.tab', currentTab); } catch (e) { /* ignore */ }
@@ -1064,7 +1064,8 @@
 
   // ---------- fenêtres (sous l'en-tête) ----------
   // Les fenêtres s'ouvrent sous l'en-tête, qui reste visible et cliquable.
-  let layerZ = 40;
+  // Dans l'appli Android, les fenêtres passent au-dessus de l'en-tête (feuilles et pages plein écran)
+  let layerZ = document.documentElement.classList.contains('native') ? 1100 : 40;
   function syncHeaderHeight() {
     const h = $('.top').getBoundingClientRect().bottom;
     document.documentElement.style.setProperty('--hh', `${Math.max(0, Math.round(h))}px`);
@@ -1078,6 +1079,8 @@
       document.body.appendChild(probe); sab = parseFloat(getComputedStyle(probe).paddingBottom) || 0; probe.remove();
     } catch (e) { /* ignore */ }
     if (!sab && isNative && /Android/i.test(navigator.userAgent) && window.innerHeight >= screen.height - 2) sab = 48;
+    // Valeur exacte fournie par l'appli Android (barre de navigation, clavier ouvert ou non)
+    if (window.__mdInsets) sab = window.__mdInsets.bottom;
     document.documentElement.style.setProperty('--sab', `${Math.round(sab)}px`);
   }
   function openLayers() { return [...document.querySelectorAll('dialog')].filter(d => d.open); }
@@ -1533,6 +1536,52 @@
 
   // Synchronise si l'app est ouverte dans deux onglets
   window.addEventListener('storage', e => { if (e.key === STORAGE_KEY) { state = load(); render(); } });
+
+  // ---------- comportement d'appli Android ----------
+  if (isNative) {
+    const plugin = (name, method, opts) => {
+      const P = Cap.Plugins && Cap.Plugins[name];
+      if (P && typeof P[method] === 'function') return P[method](opts || {});
+      return Cap.nativePromise(name, method, opts || {});
+    };
+    // Petite vibration au toucher, comme les applis Android
+    const haptic = (style = 'LIGHT') => { plugin('Haptics', 'impact', { style }).catch(() => {}); };
+    document.addEventListener('click', e => {
+      if (e.target.closest('.bn, .btn.primary, .btn.danger-fill, .tab')) haptic();
+    }, true);
+    $('#bn-menu').addEventListener('click', openMenu);
+    window.addEventListener('mdinsets', syncHeaderHeight);
+    // Bouton « retour » d'Android : ferme la fenêtre ouverte, revient au premier onglet,
+    // puis met l'appli en arrière-plan (comme les autres applis) au lieu de la fermer.
+    let backBusy = false;
+    async function onBack() {
+      if (backBusy) return;
+      const t = topLayer();
+      if (t) {
+        if (t.id === 'dlg-confirm' || t.id === 'dlg-ask') { t.close('cancel'); return; }
+        if (isDirty(t)) {
+          backBusy = true;
+          try {
+            const choice = await askSave();
+            if (choice === 'save') {
+              const form = t.querySelector('form'); const ok = form.querySelector('button[value=ok]');
+              if (!form.checkValidity()) { form.reportValidity(); return; }
+              t._skipConfirm = true; form.requestSubmit(ok);
+            } else if (choice === 'discard') t.close('cancel');
+          } finally { backBusy = false; }
+          return;
+        }
+        t.close('cancel'); return;
+      }
+      if (currentTab !== 'banques') { setTab('banques'); window.scrollTo(0, 0); return; }
+      plugin('App', 'minimizeApp').catch(() => {});
+    }
+    try {
+      const App = Cap.Plugins && Cap.Plugins.App;
+      if (App && App.addListener) App.addListener('backButton', onBack);
+      else if (typeof Cap.addListener === 'function') Cap.addListener('App', 'backButton', onBack);
+    } catch (e) { /* ancien APK sans le module : comportement par défaut */ }
+  }
 
   // ---------- PWA (site web uniquement ; inutile dans l'APK) ----------
   if (!isNative && 'serviceWorker' in navigator && location.protocol === 'https:') {
