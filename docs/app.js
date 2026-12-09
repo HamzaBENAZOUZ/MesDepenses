@@ -28,6 +28,9 @@
     charges: [],     // {id, label, amount, accountId, toAccountId, day, freq, auto, since:'2026-12', paid: {'2026-12': movementId|'skip'}}
     alerts: [],      // {id, accountId, threshold, basis:'solde'|'disponible', enabled, triggered}
     budgets: [],     // {id, category, limit} : plafond mensuel de dépenses par catégorie
+    // Projets (onglet Projets), indépendants des soldes des comptes.
+    // budget / estimated / final valent null tant qu'ils ne sont pas renseignés.
+    projects: [],    // {id, name, note, items: [{id, label, budget, estimated, advance, final}]}
     meta: { lastBackup: '' },
   });
   const SCHEMA_VERSION = 2;
@@ -84,6 +87,13 @@
       budgets: (Array.isArray(s.budgets) ? s.budgets : []).map(b => ({
         id: String(b.id || uid()), category: String(b.category || '').trim(), limit: num(b.limit),
       })).filter(b => b.category),
+      projects: (Array.isArray(s.projects) ? s.projects : []).map(p => ({
+        id: String(p.id || uid()), name: String(p.name || 'Projet'), note: String(p.note || ''),
+        items: (Array.isArray(p.items) ? p.items : []).map(i => ({
+          id: String(i.id || uid()), label: String(i.label || ''),
+          budget: optNum(i.budget), estimated: optNum(i.estimated), advance: Math.abs(num(i.advance)), final: optNum(i.final),
+        })),
+      })),
       meta: { lastBackup: s.meta && s.meta.lastBackup ? String(s.meta.lastBackup) : '' },
     };
   }
@@ -101,6 +111,8 @@
   // ---------- utilitaires ----------
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
   function num(v) { const n = typeof v === 'number' ? v : parseFloat(String(v ?? '').replace(',', '.')); return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0; }
+  // Montant facultatif : null si non renseigné (différent de 0 €)
+  function optNum(v) { return v === null || v === undefined || String(v).trim() === '' ? null : Math.abs(num(v)); }
   function today() { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
   function monthKey(date) { return (date || today()).slice(0, 7); }
   const eur = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
@@ -230,8 +242,9 @@
 
   // ---------- rendu ----------
   function render() {
-    renderAlertBanner(); renderBackupBanner(); renderAccounts(); renderProvisions(); renderCharges(); renderBudgets(); renderAlerts(); renderHistory(); renderAnalyses(); renderDashboard(); renderDatalists();
+    renderAlertBanner(); renderBackupBanner(); renderAccounts(); renderProvisions(); renderCharges(); renderBudgets(); renderAlerts(); renderHistory(); renderAnalyses(); renderDashboard(); renderDatalists(); renderProjects();
     if (openAccountId && $('#dlg-account').open) renderAccountDetail();
+    if (openProjectId && $('#dlg-project').open) renderProjectDetail();
   }
 
   function renderAccounts() {
@@ -504,6 +517,177 @@
     }, { editing: !!b, what: () => `le budget « ${b.category} »` });
   }
 
+  // ---------- projets ----------
+  // Coût retenu d'une dépense : le coût final s'il est connu (facture),
+  // sinon le coût estimé (devis). Reste à payer = coût retenu − avance.
+  function itemCost(i) { return i.final ?? i.estimated; }
+  function itemCalc(i) {
+    const cost = itemCost(i);
+    const diff = cost === null ? 0 : num(cost - i.advance);
+    return {
+      cost, remaining: cost === null ? null : Math.max(0, diff),
+      overpaid: diff < 0 ? -diff : 0,                       // avance supérieure au coût
+      overBudget: i.budget !== null && cost !== null && cost > i.budget ? num(cost - i.budget) : 0,
+      basis: i.final !== null ? 'final' : i.estimated !== null ? 'estimé' : '',
+    };
+  }
+  function projectTotals(p) {
+    // budgetedCost : coût des seules dépenses qui ont un budget, pour comparer ce qui est comparable
+    const t = { budget: 0, budgetedCost: 0, estimated: 0, advance: 0, final: 0, cost: 0, remaining: 0, hasBudget: false, n: p.items.length };
+    for (const i of p.items) {
+      const c = itemCalc(i);
+      if (i.budget !== null) { t.budget += i.budget; t.budgetedCost += c.cost ?? 0; t.hasBudget = true; }
+      t.estimated += i.estimated ?? 0; t.final += i.final ?? 0; t.advance += i.advance;
+      t.cost += c.cost ?? 0; t.remaining += c.remaining ?? 0;
+    }
+    for (const k of ['budget', 'budgetedCost', 'estimated', 'advance', 'final', 'cost', 'remaining']) t[k] = num(t[k]);
+    t.paidPct = t.cost > 0 ? Math.min(100, Math.round(t.advance / t.cost * 100)) : 0;
+    t.overBudget = t.hasBudget && t.budgetedCost > t.budget ? num(t.budgetedCost - t.budget) : 0;
+    return t;
+  }
+  function optMoney(v) { return v === null ? '—' : money(v); }
+
+  let currentTab = 'banques';
+  function setTab(tab, remember = true) {
+    currentTab = tab === 'projets' ? 'projets' : 'banques';
+    document.querySelectorAll('.tabs .tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === currentTab)));
+    $('#view-banques').hidden = currentTab !== 'banques';
+    $('#view-projets').hidden = currentTab !== 'projets';
+    if (remember) try { localStorage.setItem('mesdepenses.tab', currentTab); } catch (e) { /* ignore */ }
+  }
+
+  function renderProjects() {
+    const el = $('#projects');
+    const tot = $('#projects-total');
+    if (!state.projects.length) {
+      tot.innerHTML = '';
+      el.innerHTML = '<div class="empty">Aucun projet. Ex. « Travaux cuisine », « Mariage », « Voyage Japon ».</div>';
+      return;
+    }
+    const all = state.projects.map(projectTotals);
+    const sum = k => num(all.reduce((s, t) => s + t[k], 0));
+    tot.innerHTML = state.projects.length > 1 ? `<div class="dash-total proj-total">
+        <div class="k">Reste à payer, tous projets</div><div class="v">${money(sum('remaining'))}</div>
+        <div class="s"><span>Coût prévu ${money(sum('cost'))}</span><span>Déjà avancé ${money(sum('advance'))}</span></div>
+      </div>` : '';
+    el.innerHTML = state.projects.map((p, n) => {
+      const t = all[n];
+      const meta = [t.n === 1 ? '1 dépense' : `${t.n} dépenses`];
+      if (t.hasBudget) meta.push(`budget ${money(t.budget)}`);
+      if (t.overBudget) meta.push(`⚠︎ dépasse de ${money(t.overBudget)}`);
+      else if (t.cost > 0 && t.remaining === 0) meta.push('✓ tout est payé');
+      return `<article class="item prov project ${t.overBudget ? 'over' : ''}" data-action="project-open" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="Voir le projet ${esc(p.name)}">
+        <div class="main">
+          <div class="title">${esc(p.name)}</div>
+          <div class="meta">${esc(meta.join(' · '))}</div>
+          <div class="proj-stats">
+            <div><span class="k">Coût prévu</span><strong>${money(t.cost)}</strong></div>
+            <div><span class="k">Avancé</span><strong>${money(t.advance)}</strong></div>
+            <div><span class="k">Reste à payer</span><strong class="${t.remaining > 0 ? 'out' : ''}">${money(t.remaining)}</strong></div>
+          </div>
+          ${t.cost > 0 ? `<div class="bar" role="img" aria-label="${t.paidPct} % déjà payé"><span style="width:${t.paidPct}%"></span></div>` : ''}
+        </div>
+        <span class="chev" aria-hidden="true">›</span>
+      </article>`;
+    }).join('');
+  }
+
+  let openProjectId = null;
+  function openProject(id) {
+    openProjectId = id; renderProjectDetail();
+    const dlg = $('#dlg-project');
+    if (!dlg.open) {
+      openLayer(dlg); dlg.scrollTop = 0;
+      try { history.pushState({ fiche: true }, ''); } catch (e) { /* ignore */ }
+    }
+  }
+  function renderProjectDetail() {
+    const p = state.projects.find(x => x.id === openProjectId); if (!p) { $('#dlg-project').close(); return; }
+    const t = projectTotals(p);
+    $('#project-detail').innerHTML = `
+      <div class="acc-head"><div class="main"><h3>${esc(p.name)}</h3>${p.note ? `<div class="role">${esc(p.note)}</div>` : ''}</div>
+        <button class="icon-btn" data-action="project-edit" data-id="${esc(p.id)}" aria-label="Modifier le projet">✎</button></div>
+      <div class="detail-stats proj-detail-stats">
+        <div class="stat"><div class="k">Budget</div><div class="v">${t.hasBudget ? money(t.budget) : '—'}</div></div>
+        <div class="stat"><div class="k">Coût estimé</div><div class="v">${money(t.estimated)}</div></div>
+        <div class="stat"><div class="k">Coût final</div><div class="v">${money(t.final)}</div></div>
+        <div class="stat"><div class="k">Avancé</div><div class="v">${money(t.advance)}</div></div>
+        <div class="stat"><div class="k">Reste à payer</div><div class="v ${t.remaining > 0 ? 'out' : ''}">${money(t.remaining)}</div></div>
+        <div class="stat"><div class="k">${t.overBudget ? 'Dépassement' : 'Marge sur budget'}</div><div class="v ${t.overBudget ? 'neg' : 'pos'}">${t.hasBudget ? money(Math.abs(t.budget - t.budgetedCost)) : '—'}</div></div>
+      </div>
+      ${t.cost > 0 ? `<div class="prov"><div class="bar" role="img" aria-label="${t.paidPct} % déjà payé"><span style="width:${t.paidPct}%"></span></div></div>
+      <p class="hint proj-paid">${t.paidPct} % du coût prévu (${money(t.cost)}) déjà payé</p>` : ''}
+      <div class="section-head proj-head"><h4>Dépenses</h4><button class="btn small" data-action="pexp-new" data-id="${esc(p.id)}">+ Dépense</button></div>
+      <div class="list">${p.items.length ? p.items.map(i => pexpItem(p, i)).join('') : '<div class="empty">Aucune dépense. Ajoutez-en une avec « + Dépense ».</div>'}</div>
+      <p class="hint proj-note">Coût prévu = coût final s'il est connu, sinon coût estimé. Reste à payer = coût prévu − avance.</p>`;
+  }
+  function pexpItem(p, i) {
+    const c = itemCalc(i);
+    const flags = [];
+    if (c.overBudget) flags.push(`<span class="neg">⚠︎ dépasse le budget de ${money(c.overBudget)}</span>`);
+    if (c.overpaid) flags.push(`<span class="warn">avance supérieure au coût de ${money(c.overpaid)}</span>`);
+    if (c.cost !== null && c.remaining === 0 && !c.overpaid) flags.push('<span class="pos">✓ payé</span>');
+    if (c.cost === null) flags.push('coût à renseigner');
+    return `<div class="item pexp ${c.overBudget ? 'over' : ''}">
+      <div class="main">
+        <div class="title">${esc(i.label)}</div>
+        <div class="pexp-grid">
+          <div><span class="k">Budget</span><strong>${optMoney(i.budget)}</strong></div>
+          <div><span class="k">Coût estimé</span><strong>${optMoney(i.estimated)}</strong></div>
+          <div><span class="k">Avance</span><strong>${money(i.advance)}</strong></div>
+          <div><span class="k">Reste à payer</span><strong class="${c.remaining > 0 ? 'out' : ''}">${optMoney(c.remaining)}</strong></div>
+          <div><span class="k">Coût final</span><strong>${optMoney(i.final)}</strong></div>
+        </div>
+        ${flags.length ? `<div class="meta">${flags.join(' · ')}</div>` : ''}
+      </div>
+      <button class="icon-btn" data-action="pexp-edit" data-id="${esc(p.id)}" data-item="${esc(i.id)}" aria-label="Modifier">✎</button>
+    </div>`;
+  }
+
+  function openProjectForm(id) {
+    const dlg = $('#dlg-proj'); const f = $('#form-proj'); f.reset();
+    const p = id ? state.projects.find(x => x.id === id) : null;
+    f.name.value = p?.name || ''; f.note.value = p?.note || '';
+    setOnly(dlg, p ? 'edit' : 'new');
+    openDialog(dlg, (rv, d) => {
+      if (rv === 'delete') {
+        state.projects = state.projects.filter(x => x.id !== id);
+        if (openProjectId === id) $('#dlg-project').close();
+        save(); toast('Projet supprimé'); return;
+      }
+      const v = { name: d.name.trim(), note: (d.note || '').trim() };
+      if (!v.name) return;
+      if (p) { Object.assign(p, v); save(); }
+      else { const np = { id: uid(), ...v, items: [] }; state.projects.push(np); save(); openProject(np.id); }
+    }, { editing: !!p, what: () => `le projet « ${p.name} »`, deleteText: () => p.items.length ? `Ses ${p.items.length} dépense(s) seront aussi supprimées.` : '' });
+  }
+
+  function openProjectExpense(projectId, itemId) {
+    const p = state.projects.find(x => x.id === projectId); if (!p) return;
+    const i = itemId ? p.items.find(x => x.id === itemId) : null;
+    const dlg = $('#dlg-pexp'); const f = $('#form-pexp'); f.reset();
+    $('#pexp-title').textContent = i ? 'Modifier la dépense' : `Nouvelle dépense : ${p.name}`;
+    f.label.value = i?.label || '';
+    for (const k of ['budget', 'estimated', 'final']) f[k].value = i?.[k] ?? '';
+    f.advance.value = i && i.advance ? i.advance : '';
+    const calc = () => {
+      const c = itemCalc({ budget: optNum(f.budget.value), estimated: optNum(f.estimated.value), final: optNum(f.final.value), advance: Math.abs(num(f.advance.value)) });
+      const el = $('#pexp-calc');
+      if (c.cost === null) { el.innerHTML = '<span class="k">Reste à payer</span><strong>—</strong><span class="hint">Renseignez le coût estimé ou le coût final.</span>'; return; }
+      el.innerHTML = `<span class="k">Reste à payer</span><strong class="${c.remaining > 0 ? 'out' : ''}">${money(c.remaining)}</strong>
+        <span class="hint">Coût ${c.basis} ${money(c.cost)} − avance${c.overpaid ? ` · avance supérieure au coût de ${money(c.overpaid)}` : ''}${c.overBudget ? ` · <span class="neg">dépasse le budget de ${money(c.overBudget)}</span>` : ''}</span>`;
+    };
+    f.oninput = calc; calc();
+    setOnly(dlg, i ? 'edit' : 'new');
+    openDialog(dlg, (rv, d) => {
+      if (rv === 'delete') { p.items = p.items.filter(x => x.id !== itemId); save(); return; }
+      const v = { label: d.label.trim(), budget: optNum(d.budget), estimated: optNum(d.estimated), advance: Math.abs(num(d.advance)), final: optNum(d.final) };
+      if (!v.label) return;
+      if (i) Object.assign(i, v); else p.items.push({ id: uid(), ...v });
+      save(); toast(i ? 'Dépense modifiée' : 'Dépense ajoutée');
+    }, { editing: !!i, what: () => `la dépense « ${i.label} »` });
+  }
+
   // ---------- analyses ----------
   function totalAt(dateMax) { return state.accounts.reduce((s, a) => s + balanceAt(a.id, dateMax), 0); }
   function endOfMonth(key) { const [y, m] = key.split('-').map(Number); return `${key}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`; }
@@ -771,6 +955,8 @@
   function syncVeil() {
     const any = openLayers().length > 0;
     $('#veil').hidden = !any; document.body.classList.toggle('layer-open', any);
+    // Le voile reste juste sous la fenêtre du dessus, même après la fermeture d'une fenêtre empilée
+    const top = topLayer(); if (top) $('#veil').style.zIndex = String((+top.style.zIndex || layerZ) - 1);
   }
   function openLayer(dlg) {
     syncHeaderHeight();
@@ -1136,6 +1322,13 @@
       case 'charge-unpay': return unpayCharge(id);
       case 'move-delete': return deleteMovement(id);
       case 'move-edit': { const m = state.movements.find(x => x.id === id); if (m) openMove(m.type, m.accountId, m); return; }
+      case 'tab': return setTab(b.dataset.tab);
+      case 'new-project': return openProjectForm();
+      case 'project-open': return openProject(id);
+      case 'project-close': $('#dlg-project').close(); return;
+      case 'project-edit': return openProjectForm(id);
+      case 'pexp-new': return openProjectExpense(id);
+      case 'pexp-edit': return openProjectExpense(id, b.dataset.item);
       case 'new-budget': return openBudget();
       case 'budget-edit': return openBudget(id);
       case 'export-csv': return exportCsv();
@@ -1170,10 +1363,16 @@
     openAccountId = null;
     if (history.state && history.state.fiche) history.back(); // retire l'entrée ajoutée à l'ouverture
   });
+  $('#dlg-project').addEventListener('close', () => {
+    openProjectId = null;
+    if (history.state && history.state.fiche) history.back();
+  });
+  $('#projects').addEventListener('keydown', e => { const c = e.target.closest('.project'); if (c && e.target === c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openProject(c.dataset.id); } });
+  try { setTab(localStorage.getItem('mesdepenses.tab'), false); } catch (e) { /* ignore */ }
   try { history.scrollRestoration = 'manual'; } catch (e) { /* ignore */ }
-  window.addEventListener('popstate', () => { const d = $('#dlg-account'); if (d.open) d.close(); });
+  window.addEventListener('popstate', () => { for (const d of [$('#dlg-account'), $('#dlg-project')]) if (d.open) d.close(); });
   document.querySelectorAll('dialog').forEach(d => d.addEventListener('close', () => setTimeout(syncVeil, 0)));
-  $('#veil').addEventListener('click', () => { const t = topLayer(); if (t && t.id === 'dlg-account') t.close(); });
+  $('#veil').addEventListener('click', () => { const t = topLayer(); if (t && (t.id === 'dlg-account' || t.id === 'dlg-project')) t.close(); });
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
     const t = topLayer(); if (!t) return;

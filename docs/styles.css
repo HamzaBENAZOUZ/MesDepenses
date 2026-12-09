@@ -67,6 +67,15 @@ h3 { font-size: 1.1rem; margin-bottom: 12px; }
   background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
+.top { flex-wrap: wrap; row-gap: 10px; }
+.top .brand { flex: 1 1 0; }
+.tabs { flex-basis: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px; background: var(--surface-2); border-radius: 12px; }
+.tab {
+  appearance: none; border: 0; background: transparent; color: var(--muted); font: inherit; font-weight: 600;
+  padding: 7px 10px; border-radius: 9px; cursor: pointer; min-height: 36px;
+}
+.tab[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.tab:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .sub { margin: 2px 0 0; color: var(--muted); font-size: .8rem; }
 .top-actions { display: flex; gap: 6px; }
 
@@ -283,3 +292,31 @@ dialog.sheet .back { position: sticky; top: 0; z-index: 2; box-shadow: 0 0 0 6px
 .avail-row .k { color: var(--muted); font-size: .8rem; }
 .avail-row strong { font-size: 1.05rem; }
 .btn.danger-fill { background: var(--neg); border-color: var(--neg); color: #fff; }
+
+/* Projets */
+.project { cursor: pointer; }
+.project:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.project .chev { color: var(--muted); font-size: 1.4rem; line-height: 1; align-self: center; }
+.project.over .meta { color: var(--neg); }
+.proj-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; font-variant-numeric: tabular-nums; }
+.proj-stats > div, .pexp-grid > div { display: flex; flex-direction: column; min-width: 0; }
+.proj-stats .k, .pexp-grid .k { color: var(--muted); font-size: .75rem; }
+.proj-stats strong { font-size: 1rem; }
+.proj-total { margin-bottom: 10px; }
+.proj-detail-stats { margin-bottom: 4px; }
+.proj-paid { margin: 6px 0 0; }
+.proj-head { margin: 18px 0 8px; }
+.proj-head h4 { margin: 0; }
+.proj-note { margin: 10px 0 0; }
+dialog.sheet .acc-head .main { flex: 1; min-width: 0; }
+.pexp { align-items: flex-start; }
+.pexp .title { white-space: normal; }
+.pexp-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 6px 0 2px; font-variant-numeric: tabular-nums; }
+.pexp-grid strong { font-size: .88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pexp.over { border-color: var(--neg); }
+@media (max-width: 520px) { .pexp-grid { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 420px) { .pexp, .project { flex-wrap: nowrap; } }
+.pexp-calc { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); font-variant-numeric: tabular-nums; }
+.pexp-calc .k { color: var(--muted); font-size: .85rem; }
+.pexp-calc strong { font-size: 1.15rem; }
+.pexp-calc .hint { flex-basis: 100%; margin: 0; }
