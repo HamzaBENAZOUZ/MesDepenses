@@ -30,7 +30,7 @@
     budgets: [],     // {id, category, limit} : plafond mensuel de dépenses par catégorie
     // Projets (onglet Projets), indépendants des soldes des comptes.
     // budget / estimated / final valent null tant qu'ils ne sont pas renseignés.
-    projects: [],    // {id, name, note, items: [{id, label, budget, estimated, advance, final}]}
+    projects: [],    // {id, name, note, currency:'EUR'|'MAD'|…, items: [{id, label, budget, estimated, advance, final}]}
     meta: { lastBackup: '' },
   });
   const SCHEMA_VERSION = 2;
@@ -89,6 +89,7 @@
       })).filter(b => b.category),
       projects: (Array.isArray(s.projects) ? s.projects : []).map(p => ({
         id: String(p.id || uid()), name: String(p.name || 'Projet'), note: String(p.note || ''),
+        currency: /^[A-Z]{3}$/.test(p.currency) ? p.currency : 'EUR',
         items: (Array.isArray(p.items) ? p.items : []).map(i => ({
           id: String(i.id || uid()), label: String(i.label || ''),
           budget: optNum(i.budget), estimated: optNum(i.estimated), advance: Math.abs(num(i.advance)), final: optNum(i.final),
@@ -520,6 +521,10 @@
   // ---------- projets ----------
   // Coût retenu d'une dépense : le coût final s'il est connu (facture),
   // sinon le coût estimé (devis). Reste à payer = coût retenu − avance.
+  function validCur(c) { return CURRENCIES.some(([k]) => k === c) ? c : 'EUR'; }
+  function curName(c) { return (CURRENCIES.find(([k]) => k === c)?.[1] || c).replace(/ \(.*\)$/, ''); }
+  // Devise proposée pour un nouveau projet : celle du dernier projet créé
+  function lastCurrency() { return state.projects.length ? state.projects[state.projects.length - 1].currency : 'EUR'; }
   function itemCost(i) { return i.final ?? i.estimated; }
   function itemCalc(i) {
     const cost = itemCost(i);
@@ -545,7 +550,27 @@
     t.overBudget = t.hasBudget && t.budgetedCost > t.budget ? num(t.budgetedCost - t.budget) : 0;
     return t;
   }
-  function optMoney(v) { return v === null ? '—' : money(v); }
+  // Devises proposées pour les projets (code ISO 4217)
+  const CURRENCIES = [
+    ['EUR', 'Euro (€)'], ['MAD', 'Dirham marocain (DH)'], ['USD', 'Dollar américain ($)'], ['GBP', 'Livre sterling (£)'],
+    ['CHF', 'Franc suisse'], ['CAD', 'Dollar canadien'], ['DZD', 'Dinar algérien'], ['TND', 'Dinar tunisien'],
+    ['AED', 'Dirham des Émirats'], ['SAR', 'Riyal saoudien'], ['TRY', 'Livre turque'], ['XOF', 'Franc CFA (BCEAO)'],
+    ['JPY', 'Yen japonais'],
+  ];
+  const curFmt = {};
+  // Projets : sans centimes quand le montant est rond (gros montants plus lisibles)
+  function moneyIn(v, cur = 'EUR') {
+    const k = cur + (Number.isInteger(v) ? '0' : '');
+    try { curFmt[k] ??= new Intl.NumberFormat('fr-FR', { style: 'currency', currency: cur, ...(Number.isInteger(v) ? { minimumFractionDigits: 0, maximumFractionDigits: 0 } : {}) }); return curFmt[k].format(v).replace(/\u00a0(?=\D+$)/, ' '); } // peut passer à la ligne avant la devise
+    catch (e) { return `${eur.format(v).replace('€', '').trim()} ${cur}`; }
+  }
+  function curSymbol(cur) {
+    try { return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: cur }).formatToParts(0).find(x => x.type === 'currency').value; } catch (e) { return cur; }
+  }
+  // m / optM : montant dans la devise du projet en cours d'affichage
+  let projCur = 'EUR';
+  function m(v) { return moneyIn(v, projCur); }
+  function optM(v) { return v === null ? '—' : m(v); }
 
   let currentTab = 'banques';
   function setTab(tab, remember = true) {
@@ -565,25 +590,31 @@
       return;
     }
     const all = state.projects.map(projectTotals);
-    const sum = k => num(all.reduce((s, t) => s + t[k], 0));
-    tot.innerHTML = state.projects.length > 1 ? `<div class="dash-total proj-total">
-        <div class="k">Reste à payer, tous projets</div><div class="v">${money(sum('remaining'))}</div>
-        <div class="s"><span>Coût prévu ${money(sum('cost'))}</span><span>Déjà avancé ${money(sum('advance'))}</span></div>
-      </div>` : '';
+    // Un total par devise : on n'additionne jamais des euros et des dirhams
+    const curs = [...new Set(state.projects.map(p => p.currency))];
+    tot.innerHTML = state.projects.length > 1 ? curs.map(cur => {
+      const ts = all.filter((t, n) => state.projects[n].currency === cur);
+      if (ts.length < 2 && curs.length === 1) return '';
+      const sum = k => num(ts.reduce((s, t) => s + t[k], 0));
+      return `<div class="dash-total proj-total">
+        <div class="k">Reste à payer, ${curs.length > 1 ? `projets en ${esc(cur)}` : 'tous projets'}</div><div class="v">${moneyIn(sum('remaining'), cur)}</div>
+        <div class="s"><span>Coût prévu ${moneyIn(sum('cost'), cur)}</span><span>Déjà avancé ${moneyIn(sum('advance'), cur)}</span></div>
+      </div>`;
+    }).join('') : '';
     el.innerHTML = state.projects.map((p, n) => {
-      const t = all[n];
+      const t = all[n]; projCur = p.currency;
       const meta = [t.n === 1 ? '1 dépense' : `${t.n} dépenses`];
-      if (t.hasBudget) meta.push(`budget ${money(t.budget)}`);
-      if (t.overBudget) meta.push(`⚠︎ dépasse de ${money(t.overBudget)}`);
+      if (t.hasBudget) meta.push(`budget ${m(t.budget)}`);
+      if (t.overBudget) meta.push(`⚠︎ dépasse de ${m(t.overBudget)}`);
       else if (t.cost > 0 && t.remaining === 0) meta.push('✓ tout est payé');
       return `<article class="item prov project ${t.overBudget ? 'over' : ''}" data-action="project-open" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="Voir le projet ${esc(p.name)}">
         <div class="main">
           <div class="title">${esc(p.name)}</div>
           <div class="meta">${esc(meta.join(' · '))}</div>
           <div class="proj-stats">
-            <div><span class="k">Coût prévu</span><strong>${money(t.cost)}</strong></div>
-            <div><span class="k">Avancé</span><strong>${money(t.advance)}</strong></div>
-            <div><span class="k">Reste à payer</span><strong class="${t.remaining > 0 ? 'out' : ''}">${money(t.remaining)}</strong></div>
+            <div><span class="k">Coût prévu</span><strong>${m(t.cost)}</strong></div>
+            <div><span class="k">Avancé</span><strong>${m(t.advance)}</strong></div>
+            <div><span class="k">Reste à payer</span><strong class="${t.remaining > 0 ? 'out' : ''}">${m(t.remaining)}</strong></div>
           </div>
           ${t.cost > 0 ? `<div class="bar" role="img" aria-label="${t.paidPct} % déjà payé"><span style="width:${t.paidPct}%"></span></div>` : ''}
         </div>
@@ -603,40 +634,40 @@
   }
   function renderProjectDetail() {
     const p = state.projects.find(x => x.id === openProjectId); if (!p) { $('#dlg-project').close(); return; }
-    const t = projectTotals(p);
+    const t = projectTotals(p); projCur = p.currency;
     $('#project-detail').innerHTML = `
-      <div class="acc-head"><div class="main"><h3>${esc(p.name)}</h3>${p.note ? `<div class="role">${esc(p.note)}</div>` : ''}</div>
+      <div class="acc-head"><div class="main"><h3>${esc(p.name)}</h3><div class="role">${esc([p.currency !== 'EUR' ? `Montants en ${curName(p.currency)}` : '', p.note].filter(Boolean).join(' · '))}</div></div>
         <button class="icon-btn" data-action="project-edit" data-id="${esc(p.id)}" aria-label="Modifier le projet">✎</button></div>
       <div class="detail-stats proj-detail-stats">
-        <div class="stat"><div class="k">Budget</div><div class="v">${t.hasBudget ? money(t.budget) : '—'}</div></div>
-        <div class="stat"><div class="k">Coût estimé</div><div class="v">${money(t.estimated)}</div></div>
-        <div class="stat"><div class="k">Coût final</div><div class="v">${money(t.final)}</div></div>
-        <div class="stat"><div class="k">Avancé</div><div class="v">${money(t.advance)}</div></div>
-        <div class="stat"><div class="k">Reste à payer</div><div class="v ${t.remaining > 0 ? 'out' : ''}">${money(t.remaining)}</div></div>
-        <div class="stat"><div class="k">${t.overBudget ? 'Dépassement' : 'Marge sur budget'}</div><div class="v ${t.overBudget ? 'neg' : 'pos'}">${t.hasBudget ? money(Math.abs(t.budget - t.budgetedCost)) : '—'}</div></div>
+        <div class="stat"><div class="k">Budget</div><div class="v">${t.hasBudget ? m(t.budget) : '—'}</div></div>
+        <div class="stat"><div class="k">Coût estimé</div><div class="v">${m(t.estimated)}</div></div>
+        <div class="stat"><div class="k">Coût final</div><div class="v">${m(t.final)}</div></div>
+        <div class="stat"><div class="k">Avancé</div><div class="v">${m(t.advance)}</div></div>
+        <div class="stat"><div class="k">Reste à payer</div><div class="v ${t.remaining > 0 ? 'out' : ''}">${m(t.remaining)}</div></div>
+        <div class="stat"><div class="k">${t.overBudget ? 'Dépassement' : 'Marge sur budget'}</div><div class="v ${t.overBudget ? 'neg' : 'pos'}">${t.hasBudget ? m(Math.abs(t.budget - t.budgetedCost)) : '—'}</div></div>
       </div>
       ${t.cost > 0 ? `<div class="prov"><div class="bar" role="img" aria-label="${t.paidPct} % déjà payé"><span style="width:${t.paidPct}%"></span></div></div>
-      <p class="hint proj-paid">${t.paidPct} % du coût prévu (${money(t.cost)}) déjà payé</p>` : ''}
+      <p class="hint proj-paid">${t.paidPct} % du coût prévu (${m(t.cost)}) déjà payé</p>` : ''}
       <div class="section-head proj-head"><h4>Dépenses</h4><button class="btn small" data-action="pexp-new" data-id="${esc(p.id)}">+ Dépense</button></div>
       <div class="list">${p.items.length ? p.items.map(i => pexpItem(p, i)).join('') : '<div class="empty">Aucune dépense. Ajoutez-en une avec « + Dépense ».</div>'}</div>
       <p class="hint proj-note">Coût prévu = coût final s'il est connu, sinon coût estimé. Reste à payer = coût prévu − avance.</p>`;
   }
   function pexpItem(p, i) {
-    const c = itemCalc(i);
+    const c = itemCalc(i); projCur = p.currency;
     const flags = [];
-    if (c.overBudget) flags.push(`<span class="neg">⚠︎ dépasse le budget de ${money(c.overBudget)}</span>`);
-    if (c.overpaid) flags.push(`<span class="warn">avance supérieure au coût de ${money(c.overpaid)}</span>`);
+    if (c.overBudget) flags.push(`<span class="neg">⚠︎ dépasse le budget de ${m(c.overBudget)}</span>`);
+    if (c.overpaid) flags.push(`<span class="warn">avance supérieure au coût de ${m(c.overpaid)}</span>`);
     if (c.cost !== null && c.remaining === 0 && !c.overpaid) flags.push('<span class="pos">✓ payé</span>');
     if (c.cost === null) flags.push('coût à renseigner');
     return `<div class="item pexp ${c.overBudget ? 'over' : ''}">
       <div class="main">
         <div class="title">${esc(i.label)}</div>
         <div class="pexp-grid">
-          <div><span class="k">Budget</span><strong>${optMoney(i.budget)}</strong></div>
-          <div><span class="k">Coût estimé</span><strong>${optMoney(i.estimated)}</strong></div>
-          <div><span class="k">Avance</span><strong>${money(i.advance)}</strong></div>
-          <div><span class="k">Reste à payer</span><strong class="${c.remaining > 0 ? 'out' : ''}">${optMoney(c.remaining)}</strong></div>
-          <div><span class="k">Coût final</span><strong>${optMoney(i.final)}</strong></div>
+          <div><span class="k">Budget</span><strong>${optM(i.budget)}</strong></div>
+          <div><span class="k">Coût estimé</span><strong>${optM(i.estimated)}</strong></div>
+          <div><span class="k">Avance</span><strong>${m(i.advance)}</strong></div>
+          <div><span class="k">Reste à payer</span><strong class="${c.remaining > 0 ? 'out' : ''}">${optM(c.remaining)}</strong></div>
+          <div><span class="k">Coût final</span><strong>${optM(i.final)}</strong></div>
         </div>
         ${flags.length ? `<div class="meta">${flags.join(' · ')}</div>` : ''}
       </div>
@@ -648,6 +679,8 @@
     const dlg = $('#dlg-proj'); const f = $('#form-proj'); f.reset();
     const p = id ? state.projects.find(x => x.id === id) : null;
     f.name.value = p?.name || ''; f.note.value = p?.note || '';
+    f.currency.innerHTML = CURRENCIES.map(([c, l]) => `<option value="${c}">${esc(l)}</option>`).join('');
+    f.currency.value = p?.currency || lastCurrency();
     setOnly(dlg, p ? 'edit' : 'new');
     openDialog(dlg, (rv, d) => {
       if (rv === 'delete') {
@@ -655,7 +688,7 @@
         if (openProjectId === id) $('#dlg-project').close();
         save(); toast('Projet supprimé'); return;
       }
-      const v = { name: d.name.trim(), note: (d.note || '').trim() };
+      const v = { name: d.name.trim(), note: (d.note || '').trim(), currency: validCur(d.currency) };
       if (!v.name) return;
       if (p) { Object.assign(p, v); save(); }
       else { const np = { id: uid(), ...v, items: [] }; state.projects.push(np); save(); openProject(np.id); }
@@ -674,10 +707,12 @@
       const c = itemCalc({ budget: optNum(f.budget.value), estimated: optNum(f.estimated.value), final: optNum(f.final.value), advance: Math.abs(num(f.advance.value)) });
       const el = $('#pexp-calc');
       if (c.cost === null) { el.innerHTML = '<span class="k">Reste à payer</span><strong>—</strong><span class="hint">Renseignez le coût estimé ou le coût final.</span>'; return; }
-      el.innerHTML = `<span class="k">Reste à payer</span><strong class="${c.remaining > 0 ? 'out' : ''}">${money(c.remaining)}</strong>
-        <span class="hint">Coût ${c.basis} ${money(c.cost)} − avance${c.overpaid ? ` · avance supérieure au coût de ${money(c.overpaid)}` : ''}${c.overBudget ? ` · <span class="neg">dépasse le budget de ${money(c.overBudget)}</span>` : ''}</span>`;
+      el.innerHTML = `<span class="k">Reste à payer</span><strong class="${c.remaining > 0 ? 'out' : ''}">${m(c.remaining)}</strong>
+        <span class="hint">Coût ${c.basis} ${m(c.cost)} − avance${c.overpaid ? ` · avance supérieure au coût de ${m(c.overpaid)}` : ''}${c.overBudget ? ` · <span class="neg">dépasse le budget de ${m(c.overBudget)}</span>` : ''}</span>`;
     };
-    f.oninput = calc; calc();
+    projCur = p.currency; const sym = curSymbol(p.currency);
+    f.querySelectorAll('[data-cur]').forEach(el => { el.textContent = sym; });
+    f.oninput = () => { projCur = p.currency; calc(); }; calc();
     setOnly(dlg, i ? 'edit' : 'new');
     openDialog(dlg, (rv, d) => {
       if (rv === 'delete') { p.items = p.items.filter(x => x.id !== itemId); save(); return; }
