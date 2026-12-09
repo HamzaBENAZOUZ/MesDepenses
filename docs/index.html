@@ -171,6 +171,9 @@
       <label>Note
         <input name="note" type="text" maxlength="120" placeholder="Facultatif (artisan, adresse…)">
       </label>
+      <label>Devise
+        <select name="currency"></select>
+      </label>
       <div class="actions">
         <button value="delete" formnovalidate class="btn danger" data-only="edit">Supprimer</button>
         <button value="cancel" formnovalidate class="btn ghost">Annuler</button>
@@ -187,16 +190,16 @@
         <input name="label" type="text" required maxlength="60" placeholder="Ex. Plombier, carrelage…">
       </label>
       <div class="acc-set">
-        <label>Budget (€)
+        <label>Budget (<span data-cur>€</span>)
           <input name="budget" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Facultatif">
         </label>
-        <label>Coût estimé (€)
+        <label>Coût estimé (<span data-cur>€</span>)
           <input name="estimated" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Devis">
         </label>
-        <label>Avance (€)
+        <label>Avance (<span data-cur>€</span>)
           <input name="advance" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Déjà payé">
         </label>
-        <label>Coût final (€)
+        <label>Coût final (<span data-cur>€</span>)
           <input name="final" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Facture">
         </label>
       </div>

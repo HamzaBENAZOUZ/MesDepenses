@@ -301,7 +301,7 @@ dialog.sheet .back { position: sticky; top: 0; z-index: 2; box-shadow: 0 0 0 6px
 .proj-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; font-variant-numeric: tabular-nums; }
 .proj-stats > div, .pexp-grid > div { display: flex; flex-direction: column; min-width: 0; }
 .proj-stats .k, .pexp-grid .k { color: var(--muted); font-size: .75rem; }
-.proj-stats strong { font-size: 1rem; }
+.proj-stats strong { font-size: 1rem; line-height: 1.25; }
 .proj-total { margin-bottom: 10px; }
 .proj-detail-stats { margin-bottom: 4px; }
 .proj-paid { margin: 6px 0 0; }
@@ -312,7 +312,7 @@ dialog.sheet .acc-head .main { flex: 1; min-width: 0; }
 .pexp { align-items: flex-start; }
 .pexp .title { white-space: normal; }
 .pexp-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 6px 0 2px; font-variant-numeric: tabular-nums; }
-.pexp-grid strong { font-size: .88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pexp-grid strong { font-size: .88rem; line-height: 1.25; }
 .pexp.over { border-color: var(--neg); }
 @media (max-width: 520px) { .pexp-grid { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 420px) { .pexp, .project { flex-wrap: nowrap; } }
@@ -320,3 +320,6 @@ dialog.sheet .acc-head .main { flex: 1; min-width: 0; }
 .pexp-calc .k { color: var(--muted); font-size: .85rem; }
 .pexp-calc strong { font-size: 1.15rem; }
 .pexp-calc .hint { flex-basis: 100%; margin: 0; }
+.proj-detail-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.proj-detail-stats .stat { min-width: 0; }
+.proj-detail-stats .v { line-height: 1.25; }
