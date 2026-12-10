@@ -157,18 +157,9 @@
   }
 
   // ---------- calculs ----------
-  function balance(accountId) {
-    const a = acc(accountId); let b = a ? a.initial : 0;
-    for (const m of state.movements) {
-      if (m.type === 'in' && m.accountId === accountId) b += m.amount;
-      else if (m.type === 'out' && m.accountId === accountId) b -= m.amount;
-      else if (m.type === 'transfer') {
-        if (m.accountId === accountId) b -= m.amount;
-        if (m.toAccountId === accountId) b += m.amount;
-      }
-    }
-    return Math.round(b * 100) / 100;
-  }
+  // Solde au jour J : les opérations datées après aujourd'hui ne sont pas encore passées
+  // (elles comptent dans « à venir » et dans la fin de mois prévue).
+  function balance(accountId) { return balanceAt(accountId, today()); }
   function provisioned(accountId) {
     return state.provisions.filter(p => p.accountId === accountId).reduce((s, p) => s + p.saved, 0);
   }
@@ -181,6 +172,14 @@
       if (c.kind === 'in') continue; // les revenus à venir ne sont pas comptés comme disponibles (voir Projection)
       if (c.accountId === accountId) s += c.amount;
       if (c.kind === 'transfer' && c.toAccountId === accountId) s -= c.amount;
+    }
+    if (key === monthKey()) {
+      const t = today(), last = endOfMonth(key);
+      for (const m of state.movements) {
+        if (m.date <= t || m.date > last || m.type === 'in') continue;
+        if (m.accountId === accountId) s += m.amount;
+        if (m.type === 'transfer' && m.toAccountId === accountId) s -= m.amount;
+      }
     }
     return Math.round(s * 100) / 100;
   }
@@ -271,6 +270,7 @@
       return `<article class="card acc" style="--acc:${esc(a.color)}" data-action="account-open" data-acc="${esc(a.id)}" tabindex="0" role="button" aria-label="Voir le détail du compte ${esc(a.name)}">
         <div class="acc-head">${badge(a, 'lg')}<div><div class="name">${esc(a.name)}</div>
         <div class="role">${esc(a.role)}</div></div></div>
+        <div class="bal-k">Solde aujourd'hui</div>
         <div class="bal ${b < 0 ? 'neg' : ''}">${money(b)}</div>
         <div class="avail-row">
           <div><span class="k">Disponible</span><strong class="${avail < 0 ? 'neg' : ''}">${money(avail)}</strong></div>
@@ -387,7 +387,7 @@
       return `<div class="item">
         ${badge(a)}
         <div class="main"><div class="title">${esc(m.label || (m.type === 'transfer' ? 'Virement' : '—'))}</div>
-          <div class="meta">${fmtDate(m.date)} · ${esc(where)}${m.category ? ' · ' + esc(m.category) : ''}</div></div>
+          <div class="meta">${fmtDate(m.date)}${m.date > today() ? ' · <span class="late">à venir</span>' : ''} · ${esc(where)}${m.category ? ' · ' + esc(m.category) : ''}</div></div>
         <div class="amt ${cls}">${amt}</div>
         <button class="icon-btn" data-action="move-edit" data-id="${esc(m.id)}" aria-label="Modifier">✎</button>
         <button class="icon-btn" data-action="move-delete" data-id="${esc(m.id)}" aria-label="Supprimer">🗑</button>
@@ -493,7 +493,7 @@
     $('#account-detail').innerHTML = `
       <div class="acc-head">${badge(a, 'lg')}<div><h3>${esc(a.name)}</h3><div class="role">${esc(a.role)}</div></div></div>
       <div class="detail-stats">
-        <div class="stat"><div class="k">Solde</div><div class="v ${b < 0 ? 'neg' : ''}">${money(b)}</div></div>
+        <div class="stat"><div class="k">Solde aujourd'hui</div><div class="v ${b < 0 ? 'neg' : ''}">${money(b)}</div></div>
         <div class="stat"><div class="k">Disponible</div><div class="v ${b - p < 0 ? 'neg' : ''}">${money(b - p)}</div></div>
         <div class="stat"><div class="k">Fin du mois</div><div class="v ${after < 0 ? 'neg' : ''}">${money(after)}</div></div>
       </div>
@@ -1062,7 +1062,7 @@
           <div class="main"><div class="title">${esc(a.name)}</div><div class="meta">${sub.length ? esc('Disponible · ' + sub.join(' · ')) : 'Disponible'}</div></div>
           <div class="amt ${r < 0 ? 'neg' : 'pos'}">${money(r)}</div></div>
         <div class="day-grid">
-          <div><span>Aujourd'hui</span><strong class="${d.now < 0 ? 'neg' : ''}">${money(d.now)}</strong></div>
+          <div><span>Solde aujourd'hui</span><strong class="${d.now < 0 ? 'neg' : ''}">${money(d.now)}</strong></div>
           <div><span>Encaissé à date</span><strong class="${d.inc ? 'pos' : ''}">${plus(d.inc)}</strong></div>
           <div><span>Dépensé à date</span><strong class="${d.out ? 'out' : ''}">${minus(d.out)}</strong></div>
           <div><span>Fin de mois prévue</span><strong class="${d.eom < 0 ? 'neg' : ''}">${money(d.eom)}</strong></div>
@@ -1073,9 +1073,9 @@
       <div class="dash-total">
         <div class="k">Reste réellement disponible (tous comptes)</div>
         <div class="v">${money(total)}</div>
-        <div class="s"><span>Soldes ${money(tb)}</span><span>Provisions −${money(tp)}</span><span>Charges à venir ce mois −${money(tc)}</span></div>
+        <div class="s"><span>Soldes aujourd'hui ${money(tb)}</span><span>Provisions −${money(tp)}</span><span>À venir ce mois ${tc >= 0 ? '−' + money(tc) : '+' + money(-tc)}</span></div>
         <div class="day-grid">
-          <div><span>Aujourd'hui (${esc(dayLabel)})</span><strong>${money(tot.now)}</strong></div>
+          <div><span>Solde aujourd'hui (${esc(dayLabel)})</span><strong>${money(tot.now)}</strong></div>
           <div><span>Encaissé à date</span><strong>${plus(tot.inc)}</strong></div>
           <div><span>Dépensé à date</span><strong>${minus(tot.out)}</strong></div>
           <div><span>Fin de mois prévue</span><strong>${money(tot.eom)}</strong></div>
