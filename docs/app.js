@@ -260,9 +260,39 @@
 
   // ---------- rendu ----------
   function render() {
-    renderAlertBanner(); renderBackupBanner(); renderAccounts(); renderProvisions(); renderCharges(); renderBudgets(); renderAlerts(); renderHistory(); renderAnalyses(); renderDashboard(); renderDatalists(); renderProjects();
+    renderAlertBanner(); renderBackupBanner(); renderToday(); renderAccounts(); renderProvisions(); renderCharges(); renderBudgets(); renderAlerts(); renderHistory(); renderAnalyses(); renderDashboard(); renderDatalists(); renderProjects();
     if (openAccountId && $('#dlg-account').open) renderAccountDetail();
     if (openProjectId && $('#dlg-project').open) renderProjectDetail();
+  }
+
+  function renderToday() {
+    const k = monthKey(), tot = dayView();
+    const dayLabel = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+    const prevu = (pin, pout) => pin || pout ? [pin ? `+${money(pin)}` : '', pout ? spent(pout) : ''].filter(Boolean).join(' / ') : 'rien';
+    const rows = state.accounts.map(a => {
+      const d = dayView(a.id);
+      return `<div class="item day-row" data-action="account-open" data-acc="${esc(a.id)}" tabindex="0" role="button" aria-label="Voir le détail du compte ${esc(a.name)}">${badge(a)}
+        <div class="main"><div class="title">${esc(a.name)}</div>
+          <div class="meta"><span class="${d.inc ? 'pos' : ''}">${d.inc ? '+' + money(d.inc) : money(0)}</span> encaissé · <span class="${d.out ? 'out' : ''}">${d.out ? spent(d.out) : money(0)}</span> dépensé</div>
+          <div class="meta">Reste prévu : ${esc(prevu(d.pin, d.pout))}</div></div>
+        <div class="day-amts"><div class="amt ${d.now < 0 ? 'neg' : ''}">${money(d.now)}</div>
+          <div class="eom">fin de mois <strong class="${d.eom < 0 ? 'neg' : ''}">${money(d.eom)}</strong></div></div>
+      </div>`;
+    }).join('');
+    $('#today').innerHTML = `
+      <div class="dash-total day-total">
+        <div class="k">Tous comptes · ${esc(dayLabel)}</div>
+        <div class="v">${money(tot.now)}</div>
+        <div class="day-grid">
+          <div><span>Encaissé à date</span><strong>${tot.inc ? '+' + money(tot.inc) : money(0)}</strong></div>
+          <div><span>Dépensé à date</span><strong>${tot.out ? spent(tot.out) : money(0)}</strong></div>
+          <div><span>Reste prévu</span><strong>${tot.pin - tot.pout >= 0 ? '+' + money(tot.pin - tot.pout) : spent(tot.pout - tot.pin)}</strong></div>
+          <div><span>Fin de mois prévue</span><strong>${money(tot.eom)}</strong></div>
+        </div>
+        <div class="s"><span>Solde au 1er ${esc(monthLabel(k).split(' ')[0])} ${money(tot.start)}</span>${tot.pin && tot.pout ? `<span>dont entrées +${money(tot.pin)} / sorties ${spent(tot.pout)}</span>` : ''}</div>
+      </div>
+      <div class="list">${rows}</div>
+      <p class="hint">Encaissé et dépensé : opérations du 1er à aujourd'hui (virements entre comptes inclus par compte, exclus du total). Reste prévu : opérations programmées pas encore passées et saisies datées d'ici la fin du mois.</p>`;
   }
 
   function renderAccounts() {
@@ -443,11 +473,36 @@
     }
     return out.sort((x, y) => x.date.localeCompare(y.date));
   }
-  // Solde prévu en fin de mois : solde + opérations programmées restantes du mois
-  function endOfMonthFor(accountId) {
-    const k = monthKey();
-    return balance(accountId) + plannedFor(accountId, 0).filter(x => monthKey(x.date) === k).reduce((s, x) => s + x.v, 0);
+  // Situation d'un compte au jour J pour le mois en cours :
+  // solde au 1er + encaissé − dépensé à date = solde aujourd'hui,
+  // + ce qui reste prévu (mouvements saisis à date future et opérations programmées non passées) = fin de mois.
+  // Sans accountId : tous comptes, les virements entre comptes sont ignorés (ils s'annulent).
+  function dayView(accountId) {
+    const t = today(), k = monthKey(), first = `${k}-01`, last = endOfMonth(k);
+    const ids = accountId ? [accountId] : state.accounts.map(a => a.id);
+    let start = 0, inc = 0, out = 0, pin = 0, pout = 0;
+    for (const id of ids) { const a = acc(id); start += a ? a.initial : 0; }
+    for (const m of state.movements) {
+      if (!accountId && m.type === 'transfer') continue;
+      const v = accountId ? flowFor(m, accountId) : (m.type === 'in' ? m.amount : m.type === 'out' ? -m.amount : 0);
+      if (!v) continue;
+      if (m.date < first) start += v;
+      else if (m.date <= t) { if (v > 0) inc += v; else out -= v; }
+      else if (m.date <= last) { if (v > 0) pin += v; else pout -= v; }
+    }
+    for (const id of ids) {
+      for (const x of plannedFor(id, 0)) {
+        if (monthKey(x.date) !== k) continue;
+        if (!accountId && x.c.kind === 'transfer') continue;
+        if (x.v > 0) pin += x.v; else pout -= x.v;
+      }
+    }
+    const r = v => Math.round(v * 100) / 100;
+    const now = r(start + inc - out);
+    return { start: r(start), inc: r(inc), out: r(out), now, pin: r(pin), pout: r(pout), eom: r(now + pin - pout) };
   }
+  // Solde prévu en fin de mois : solde au jour J + ce qui reste prévu d'ici la fin du mois
+  function endOfMonthFor(accountId) { return dayView(accountId).eom; }
   function openAccount(id) {
     openAccountId = id; renderAccountDetail();
     const dlg = $('#dlg-account');
@@ -1494,6 +1549,7 @@
     }
   });
   $('#btn-menu').addEventListener('click', openMenu);
+  $('#today').addEventListener('keydown', e => { const c = e.target.closest('.day-row'); if (c && e.target === c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openAccount(c.dataset.acc); } });
   $('#accounts').addEventListener('keydown', e => { const c = e.target.closest('.acc'); if (c && e.target === c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openAccount(c.dataset.acc); } });
   $('#dlg-account').addEventListener('close', () => {
     openAccountId = null;
