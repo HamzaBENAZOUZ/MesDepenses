@@ -188,19 +188,17 @@ table.dash th:first-child, table.dash td:first-child { text-align: left; }
 table.dash th { font-size: .78rem; color: var(--muted); font-weight: 600; }
 table.dash tfoot td { font-weight: 700; border-bottom: 0; }
 .dash-month { margin-top: 12px; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
-.day-total .day-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; margin-top: 10px; font-variant-numeric: tabular-nums; }
-.day-total .day-grid > div { display: flex; flex-direction: column; min-width: 0; }
-.day-total .day-grid span { font-size: .78rem; opacity: .85; }
-.day-total .day-grid strong { font-size: 1.05rem; }
-@media (min-width: 700px) { .day-total .day-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-.day-row { cursor: pointer; }
-#today .hint { margin: 8px 0 0; }
-.day-row .meta .pos, .day-row .meta .out { font-weight: 600; font-variant-numeric: tabular-nums; }
-.day-amts { text-align: right; flex: none; }
-.day-amts .amt { font-size: 1.05rem; }
-.day-amts .eom { color: var(--muted); font-size: .78rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.day-amts .eom strong { color: var(--text); }
-.day-amts .eom strong.neg { color: var(--neg); }
+.day-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; margin-top: 10px; font-variant-numeric: tabular-nums; }
+.day-grid > div { display: flex; flex-direction: column; min-width: 0; }
+.day-grid span { font-size: .75rem; color: var(--muted); }
+.day-grid strong { font-size: 1rem; white-space: nowrap; }
+.dash-total .day-grid { padding-top: 10px; border-top: 1px solid color-mix(in srgb, currentColor 25%, transparent); }
+.dash-total .day-grid span { color: inherit; opacity: .85; }
+@media (min-width: 700px) { .day-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.dash-acc { flex-direction: column; align-items: stretch; cursor: pointer; }
+.dash-acc-head { display: flex; align-items: center; gap: 10px; }
+.dash-acc .day-grid { margin-top: 4px; }
+.dashboard .hint { margin: 8px 0 0; }
 .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; }
 .stat .k { color: var(--muted); font-size: .78rem; }
 .stat .v { font-weight: 700; font-size: 1.1rem; font-variant-numeric: tabular-nums; }

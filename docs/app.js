@@ -260,39 +260,9 @@
 
   // ---------- rendu ----------
   function render() {
-    renderAlertBanner(); renderBackupBanner(); renderToday(); renderAccounts(); renderProvisions(); renderCharges(); renderBudgets(); renderAlerts(); renderHistory(); renderAnalyses(); renderDashboard(); renderDatalists(); renderProjects();
+    renderAlertBanner(); renderBackupBanner(); renderAccounts(); renderProvisions(); renderCharges(); renderBudgets(); renderAlerts(); renderHistory(); renderAnalyses(); renderDashboard(); renderDatalists(); renderProjects();
     if (openAccountId && $('#dlg-account').open) renderAccountDetail();
     if (openProjectId && $('#dlg-project').open) renderProjectDetail();
-  }
-
-  function renderToday() {
-    const k = monthKey(), tot = dayView();
-    const dayLabel = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
-    const prevu = (pin, pout) => pin || pout ? [pin ? `+${money(pin)}` : '', pout ? spent(pout) : ''].filter(Boolean).join(' / ') : 'rien';
-    const rows = state.accounts.map(a => {
-      const d = dayView(a.id);
-      return `<div class="item day-row" data-action="account-open" data-acc="${esc(a.id)}" tabindex="0" role="button" aria-label="Voir le détail du compte ${esc(a.name)}">${badge(a)}
-        <div class="main"><div class="title">${esc(a.name)}</div>
-          <div class="meta"><span class="${d.inc ? 'pos' : ''}">${d.inc ? '+' + money(d.inc) : money(0)}</span> encaissé · <span class="${d.out ? 'out' : ''}">${d.out ? spent(d.out) : money(0)}</span> dépensé</div>
-          <div class="meta">Reste prévu : ${esc(prevu(d.pin, d.pout))}</div></div>
-        <div class="day-amts"><div class="amt ${d.now < 0 ? 'neg' : ''}">${money(d.now)}</div>
-          <div class="eom">fin de mois <strong class="${d.eom < 0 ? 'neg' : ''}">${money(d.eom)}</strong></div></div>
-      </div>`;
-    }).join('');
-    $('#today').innerHTML = `
-      <div class="dash-total day-total">
-        <div class="k">Tous comptes · ${esc(dayLabel)}</div>
-        <div class="v">${money(tot.now)}</div>
-        <div class="day-grid">
-          <div><span>Encaissé à date</span><strong>${tot.inc ? '+' + money(tot.inc) : money(0)}</strong></div>
-          <div><span>Dépensé à date</span><strong>${tot.out ? spent(tot.out) : money(0)}</strong></div>
-          <div><span>Reste prévu</span><strong>${tot.pin - tot.pout >= 0 ? '+' + money(tot.pin - tot.pout) : spent(tot.pout - tot.pin)}</strong></div>
-          <div><span>Fin de mois prévue</span><strong>${money(tot.eom)}</strong></div>
-        </div>
-        <div class="s"><span>Solde au 1er ${esc(monthLabel(k).split(' ')[0])} ${money(tot.start)}</span>${tot.pin && tot.pout ? `<span>dont entrées +${money(tot.pin)} / sorties ${spent(tot.pout)}</span>` : ''}</div>
-      </div>
-      <div class="list">${rows}</div>
-      <p class="hint">Encaissé et dépensé : opérations du 1er à aujourd'hui (virements entre comptes inclus par compte, exclus du total). Reste prévu : opérations programmées pas encore passées et saisies datées d'ici la fin du mois.</p>`;
   }
 
   function renderAccounts() {
@@ -1078,31 +1048,42 @@
   }
 
   function renderDashboard() {
-    const key = monthKey();
+    const key = monthKey(), tot = dayView();
+    const dayLabel = fmtDate(today()).slice(0, 5);
+    const plus = v => v ? '+' + money(v) : money(0), minus = v => v ? spent(v) : money(0);
     let tb = 0, tp = 0, tc = 0;
     const rows = state.accounts.map(a => {
-      const b = balance(a.id), p = provisioned(a.id), c = upcoming(a.id, key), r = b - p - c;
+      const b = balance(a.id), p = provisioned(a.id), c = upcoming(a.id, key), r = b - p - c, d = dayView(a.id);
       tb += b; tp += p; tc += c;
-      const sub = [`Solde ${money(b)}`]; if (p) sub.push(`provisions −${money(p)}`);
+      const sub = []; if (p) sub.push(`provisions −${money(p)}`);
       if (c > 0) sub.push(`à venir ce mois −${money(c)}`); else if (c < 0) sub.push(`virements à recevoir +${money(-c)}`);
-      return `<div class="item">${badge(a)}
-        <div class="main"><div class="title">${esc(a.name)}</div><div class="meta">${esc(sub.join(' · '))}</div></div>
-        <div class="amt ${r < 0 ? 'neg' : 'pos'}">${money(r)}</div></div>`;
+      return `<div class="item dash-acc" data-action="account-open" data-acc="${esc(a.id)}" tabindex="0" role="button" aria-label="Voir le détail du compte ${esc(a.name)}">
+        <div class="dash-acc-head">${badge(a)}
+          <div class="main"><div class="title">${esc(a.name)}</div><div class="meta">${sub.length ? esc('Disponible · ' + sub.join(' · ')) : 'Disponible'}</div></div>
+          <div class="amt ${r < 0 ? 'neg' : 'pos'}">${money(r)}</div></div>
+        <div class="day-grid">
+          <div><span>Aujourd'hui</span><strong class="${d.now < 0 ? 'neg' : ''}">${money(d.now)}</strong></div>
+          <div><span>Encaissé à date</span><strong class="${d.inc ? 'pos' : ''}">${plus(d.inc)}</strong></div>
+          <div><span>Dépensé à date</span><strong class="${d.out ? 'out' : ''}">${minus(d.out)}</strong></div>
+          <div><span>Fin de mois prévue</span><strong class="${d.eom < 0 ? 'neg' : ''}">${money(d.eom)}</strong></div>
+        </div></div>`;
     }).join('');
-    const total = tb - tp - tc;
-    const { inc, out } = monthFlows(key);
+    const total = tb - tp - tc, rest = tot.pin - tot.pout;
     $('#dashboard').innerHTML = `
       <div class="dash-total">
         <div class="k">Reste réellement disponible (tous comptes)</div>
         <div class="v">${money(total)}</div>
         <div class="s"><span>Soldes ${money(tb)}</span><span>Provisions −${money(tp)}</span><span>Charges à venir ce mois −${money(tc)}</span></div>
+        <div class="day-grid">
+          <div><span>Aujourd'hui (${esc(dayLabel)})</span><strong>${money(tot.now)}</strong></div>
+          <div><span>Encaissé à date</span><strong>${plus(tot.inc)}</strong></div>
+          <div><span>Dépensé à date</span><strong>${minus(tot.out)}</strong></div>
+          <div><span>Fin de mois prévue</span><strong>${money(tot.eom)}</strong></div>
+        </div>
+        <div class="s"><span>Solde au 1er ${esc(monthLabel(key).split(' ')[0])} ${money(tot.start)}</span><span>Reste prévu ${rest >= 0 ? plus(rest) : spent(-rest)}</span></div>
       </div>
       <div class="list">${rows}</div>
-      <div class="dash-month">
-        <div class="stat"><div class="k">Entrées ${esc(monthLabel(key))}</div><div class="v pos">${money(inc)}</div></div>
-        <div class="stat"><div class="k">Sorties ${esc(monthLabel(key))}</div><div class="v out">${out ? spent(out) : money(0)}</div></div>
-        <div class="stat"><div class="k">Solde du mois</div><div class="v ${inc - out < 0 ? 'neg' : 'pos'}">${signed(inc - out)}</div></div>
-      </div>`;
+      <p class="hint">Encaissé et dépensé : opérations du 1er à aujourd'hui (virements entre comptes comptés par compte, pas dans le total). Fin de mois prévue : solde d'aujourd'hui + opérations programmées pas encore passées et saisies datées d'ici la fin du mois.</p>`;
   }
 
   function renderDatalists() {
@@ -1549,7 +1530,7 @@
     }
   });
   $('#btn-menu').addEventListener('click', openMenu);
-  $('#today').addEventListener('keydown', e => { const c = e.target.closest('.day-row'); if (c && e.target === c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openAccount(c.dataset.acc); } });
+  $('#dashboard').addEventListener('keydown', e => { const c = e.target.closest('.dash-acc'); if (c && e.target === c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openAccount(c.dataset.acc); } });
   $('#accounts').addEventListener('keydown', e => { const c = e.target.closest('.acc'); if (c && e.target === c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openAccount(c.dataset.acc); } });
   $('#dlg-account').addEventListener('close', () => {
     openAccountId = null;
