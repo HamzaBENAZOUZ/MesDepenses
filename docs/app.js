@@ -1164,11 +1164,11 @@
     const dirty = openLayers().filter(isDirty);
     if (dirty.length) {
       const choice = await askSave();
-      if (choice === 'cancel') return;
+      if (choice === 'cancel') return false;
       if (choice === 'save') {
         for (const d of dirty.sort((a, b) => (+b.style.zIndex) - (+a.style.zIndex))) {
           const form = d.querySelector('form'); const ok = form.querySelector('button[value=ok]');
-          if (!form.checkValidity()) { form.reportValidity(); return; }
+          if (!form.checkValidity()) { form.reportValidity(); return false; }
           d._skipConfirm = true; form.requestSubmit(ok);
         }
       }
@@ -1176,6 +1176,7 @@
     for (const d of openLayers()) if (d.open) d.close('cancel');
     syncVeil();
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    return true;
   }
 
   // ---------- dialogues ----------
@@ -1560,7 +1561,8 @@
     const t = topLayer(); if (!t) return;
     e.preventDefault(); if (t.id === 'dlg-confirm') t.close('cancel'); else t.close('cancel');
   });
-  $('#home-link').addEventListener('click', e => { e.preventDefault(); goHome(); });
+  // Logo : retour à l'accueil, puis recherche et installation d'une mise à jour (appli Android)
+  $('#home-link').addEventListener('click', async e => { e.preventDefault(); if (await goHome()) checkUpdate(true); });
   window.addEventListener('resize', syncHeaderHeight);
   $('#hist-filter').addEventListener('change', () => { historyLimit = HISTORY_PAGE; renderHistory(); });
   $('#hist-month').addEventListener('change', () => { historyLimit = HISTORY_PAGE; renderHistory(); });
