@@ -200,6 +200,21 @@
     </form>
   </dialog>
 
+  <!-- Cash disponible d'un projet -->
+  <dialog id="dlg-pcash">
+    <form method="dialog" id="form-pcash">
+      <h3 id="pcash-title">Cash disponible</h3>
+      <label>Cash disponible (<span id="pcash-cur">€</span>)
+        <input name="cash" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Ex. somme mise de côté">
+      </label>
+      <p class="hint">L'argent déjà mis de côté pour ce projet et pas encore dépensé. Laisser vide pour effacer.</p>
+      <div class="actions">
+        <button value="cancel" formnovalidate class="btn ghost">Annuler</button>
+        <button value="ok" class="btn primary">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Dépense d'un projet -->
   <dialog id="dlg-pexp">
     <form method="dialog" id="form-pexp">
