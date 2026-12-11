@@ -203,11 +203,15 @@
   <!-- Cash disponible d'un projet -->
   <dialog id="dlg-pcash">
     <form method="dialog" id="form-pcash">
-      <h3 id="pcash-title">Cash disponible</h3>
-      <label>Cash disponible (<span id="pcash-cur">€</span>)
-        <input name="cash" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Ex. somme mise de côté">
-      </label>
-      <p class="hint">L'argent déjà mis de côté pour ce projet et pas encore dépensé. Laisser vide pour effacer.</p>
+      <h3 id="pcash-title">Cash du projet</h3>
+      <p class="hint">L'argent mis de côté pour ce projet. Ajoute un apport quand tu en remets, un retrait quand tu en reprends pour autre chose. Les paiements de dépenses cochés « 💰 cash » sont déduits tout seuls.</p>
+      <fieldset class="pays-edit">
+        <legend>Apports et retraits (<span data-cur>€</span>)</legend>
+        <div id="pcash-moves"></div>
+        <div class="pays-foot"><button type="button" class="btn small" id="pcash-add-in">+ Apport</button><button type="button" class="btn small" id="pcash-add-out">− Retrait</button></div>
+      </fieldset>
+      <div id="pcash-paid"></div>
+      <div class="pexp-calc" id="pcash-calc" aria-live="polite"></div>
       <div class="actions">
         <button value="cancel" formnovalidate class="btn ghost">Annuler</button>
         <button value="ok" class="btn primary">Enregistrer</button>
