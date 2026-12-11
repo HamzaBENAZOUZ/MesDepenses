@@ -31,7 +31,7 @@
     // Projets (onglet Projets), indépendants des soldes des comptes.
     // budget / estimated / final valent null tant qu'ils ne sont pas renseignés.
     // advance = somme des paiements (gardé dans les données pour les anciennes versions et l'export).
-    projects: [],    // {id, name, note, currency:'EUR'|'MAD'|…, archived, items: [{id, label, budget, estimated, advance, final, payments: [{id, date, amount, note}]}], contacts: [{id, name, role, phone, email, note}]}
+    projects: [],    // {id, name, note, currency:'EUR'|'MAD'|…, archived, cash (argent mis de côté, null = non renseigné), items: [{id, label, budget, estimated, advance, final, payments: [{id, date, amount, note}]}], contacts: [{id, name, role, phone, email, note}]}
     meta: { lastBackup: '' },
   });
   const SCHEMA_VERSION = 3;
@@ -90,7 +90,7 @@
       })).filter(b => b.category),
       projects: (Array.isArray(s.projects) ? s.projects : []).map(p => ({
         id: String(p.id || uid()), name: String(p.name || 'Projet'), note: String(p.note || ''),
-        currency: /^[A-Z]{3}$/.test(p.currency) ? p.currency : 'EUR', archived: !!p.archived,
+        currency: /^[A-Z]{3}$/.test(p.currency) ? p.currency : 'EUR', archived: !!p.archived, cash: optNum(p.cash),
         items: (Array.isArray(p.items) ? p.items : []).map(i => withPayments({
           id: String(i.id || uid()), label: String(i.label || ''),
           budget: optNum(i.budget), estimated: optNum(i.estimated), final: optNum(i.final),
@@ -587,7 +587,17 @@
       t.estimated += i.estimated ?? 0; t.final += i.final ?? 0; t.advance += i.advance;
       t.cost += c.cost ?? 0; t.remaining += c.remaining ?? 0;
     }
-    for (const k of ['budget', 'budgetedCost', 'estimated', 'advance', 'final', 'cost', 'remaining']) t[k] = num(t[k]);
+    // Trésorerie : total prévu = coût final, sinon estimé, sinon budget (une dépense seulement budgétée compte aussi).
+    // À financer = total prévu − déjà payé ; reste à prévoir = à financer − cash disponible.
+    t.planned = 0; t.toFund = 0;
+    for (const i of p.items) {
+      const plan = i.final ?? i.estimated ?? i.budget ?? 0;
+      t.planned += plan; t.toFund += Math.max(0, plan - i.advance);
+    }
+    t.cash = p.cash ?? 0; t.hasCash = p.cash !== null && p.cash !== undefined;
+    for (const k of ['budget', 'budgetedCost', 'estimated', 'advance', 'final', 'cost', 'remaining', 'planned', 'toFund']) t[k] = num(t[k]);
+    t.toPlan = num(Math.max(0, t.toFund - t.cash));       // cash encore à trouver
+    t.surplus = num(Math.max(0, t.cash - t.toFund));      // cash en trop par rapport au besoin
     t.paidPct = t.cost > 0 ? Math.min(100, Math.round(t.advance / t.cost * 100)) : 0;
     t.overBudget = t.hasBudget && t.budgetedCost > t.budget ? num(t.budgetedCost - t.budget) : 0;
     return t;
@@ -639,6 +649,7 @@
       return `<div class="dash-total proj-total">
         <div class="k">Reste à payer, ${curs.length > 1 ? `projets en ${esc(cur)}` : 'projets en cours'}</div><div class="v">${moneyIn(sum('remaining'), cur)}</div>
         <div class="s"><span>Coût prévu ${moneyIn(sum('cost'), cur)}</span><span>Déjà avancé ${moneyIn(sum('advance'), cur)}</span></div>
+        <div class="s day-grid"><span>Cash disponible ${moneyIn(sum('cash'), cur)}</span><span>Reste à prévoir ${moneyIn(sum('toPlan'), cur)}</span></div>
       </div>`;
     }).join('') : '';
     const list = active.length ? active.map((p, n) => projectCard(p, all[n])).join('')
@@ -664,9 +675,46 @@
             <div><span class="k">Reste à payer</span><strong class="${t.remaining > 0 ? 'out' : ''}">${m(t.remaining)}</strong></div>
           </div>
           ${t.cost > 0 ? `<div class="bar" role="img" aria-label="${t.paidPct} % déjà payé"><span style="width:${t.paidPct}%"></span></div>` : ''}
+          ${tresoRow(t)}
         </div>
         <span class="chev" aria-hidden="true">›</span>
       </article>`;
+  }
+
+  // Trésorerie du projet : cash mis de côté et ce qu'il reste à trouver pour couvrir le total prévu
+  function tresoRow(t) {
+    if (!t.planned && !t.hasCash) return '';
+    return `<div class="proj-stats proj-treso">
+            <div><span class="k">Cash disponible</span><strong>${t.hasCash ? m(t.cash) : '—'}</strong></div>
+            <div><span class="k">${t.surplus ? 'Cash en trop' : 'Reste à prévoir'}</span><strong class="${t.surplus ? 'pos' : t.toPlan > 0 ? 'out' : 'pos'}">${m(t.surplus || t.toPlan)}</strong></div>
+            <div><span class="k">Total prévu</span><strong>${m(t.planned)}</strong></div>
+          </div>`;
+  }
+  function tresoSection(p, t) {
+    const pct = t.toFund > 0 ? Math.min(100, Math.round(t.cash / t.toFund * 100)) : (t.planned > 0 ? 100 : 0);
+    return `<div class="section-head proj-head"><h4>Trésorerie</h4><button class="btn small" data-action="project-cash" data-id="${esc(p.id)}">${t.hasCash ? '✎ Cash' : '+ Cash disponible'}</button></div>
+      <div class="detail-stats proj-detail-stats">
+        <div class="stat"><div class="k">Total prévu</div><div class="v">${m(t.planned)}</div></div>
+        <div class="stat"><div class="k">Déjà payé</div><div class="v">${m(t.advance)}</div></div>
+        <div class="stat"><div class="k">À financer</div><div class="v">${m(t.toFund)}</div></div>
+        <div class="stat"><div class="k">Cash disponible</div><div class="v">${t.hasCash ? m(t.cash) : '—'}</div></div>
+        <div class="stat"><div class="k">${t.surplus ? 'Cash en trop' : 'Reste à prévoir'}</div><div class="v ${t.surplus || !t.toPlan ? 'pos' : 'out'}">${m(t.surplus || t.toPlan)}</div></div>
+        <div class="stat"><div class="k">Couvert</div><div class="v">${pct} %</div></div>
+      </div>
+      ${t.toFund > 0 ? `<div class="prov"><div class="bar" role="img" aria-label="${pct} % du montant à financer couvert par le cash disponible"><span style="width:${pct}%"></span></div></div>` : ''}
+      <p class="hint proj-note">Total prévu = coût final, sinon estimé, sinon budget de chaque dépense. À financer = total prévu − déjà payé. Reste à prévoir = à financer − cash disponible (l'argent déjà mis de côté pour ce projet).</p>`;
+  }
+  function openProjectCash(id) {
+    const p = state.projects.find(x => x.id === id); if (!p) return;
+    const dlg = $('#dlg-pcash'); const f = $('#form-pcash'); f.reset();
+    projCur = p.currency;
+    $('#pcash-title').textContent = `Cash disponible : ${p.name}`;
+    $('#pcash-cur').textContent = curSymbol(p.currency);
+    f.cash.value = p.cash ?? '';
+    openDialog(dlg, (rv, d) => {
+      p.cash = optNum(d.cash);
+      save(); toast(p.cash === null ? 'Cash disponible effacé' : 'Cash disponible enregistré');
+    }, { editing: false });
   }
 
   async function toggleArchive(id) {
@@ -706,6 +754,7 @@
       </div>
       ${t.cost > 0 ? `<div class="prov"><div class="bar" role="img" aria-label="${t.paidPct} % déjà payé"><span style="width:${t.paidPct}%"></span></div></div>
       <p class="hint proj-paid">${t.paidPct} % du coût prévu (${m(t.cost)}) déjà payé</p>` : ''}
+      ${tresoSection(p, t)}
       <div class="section-head proj-head"><h4>Dépenses</h4><button class="btn small" data-action="pexp-new" data-id="${esc(p.id)}">+ Dépense</button></div>
       <div class="list">${p.items.length ? p.items.map(i => pexpItem(p, i)).join('') : '<div class="empty">Aucune dépense. Ajoutez-en une avec « + Dépense ».</div>'}</div>
       <p class="hint proj-note">Coût prévu = coût final s'il est connu, sinon coût estimé. Reste à payer = coût prévu − total des paiements.</p>
@@ -1497,6 +1546,7 @@
       case 'project-close': $('#dlg-project').close(); return;
       case 'project-edit': return openProjectForm(id);
       case 'project-archive': return toggleArchive(id);
+      case 'project-cash': return openProjectCash(id);
       case 'toggle-archived': showArchived = !showArchived; renderProjects(); return;
       case 'pexp-new': return openProjectExpense(id);
       case 'pexp-edit': return openProjectExpense(id, b.dataset.item);
