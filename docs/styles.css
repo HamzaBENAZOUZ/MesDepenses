@@ -481,3 +481,21 @@ html.native body.layer-open #toast { bottom: calc(var(--sab, 0px) + 16px); }
 @media (max-width: 480px) { .pay-row { grid-template-columns: 1fr 1fr auto; } .pay-row input[name=pay_note] { grid-column: 1 / 3; grid-row: 2; } .pay-row .icon-btn { grid-row: 1; grid-column: 3; } }
 /* Trésorerie d'un projet (carte) */
 .proj-treso { padding-top: 8px; border-top: 1px dashed var(--border); }
+/* Paiement pris sur le cash du projet, apports/retraits de cash */
+.pay-row { grid-template-columns: 9.5em 7em 1fr auto auto; }
+.pay-row .pay-cash { display: flex; flex-direction: row; align-items: center; gap: 4px; margin: 0; font-size: .82rem; white-space: nowrap; color: var(--muted); }
+.pay-row .pay-cash input { width: auto; margin: 0; }
+.pay-row.cash-row { grid-template-columns: 9.5em 7.5em 7em 1fr auto; }
+.pay-row select { min-width: 0; }
+@media (max-width: 480px) {
+  .pay-row { grid-template-columns: 1fr 1fr auto; }
+  .pay-row input[name=pay_note] { grid-column: 1 / 2; grid-row: 2; }
+  .pay-row .pay-cash { grid-column: 2 / 4; grid-row: 2; }
+  .pay-row.cash-row { grid-template-columns: 1fr 1fr auto; }
+  .cash-row [name=cm_amount] { grid-column: 1; grid-row: 2; }
+  .cash-row [name=cm_note] { grid-column: 2 / 4; grid-row: 2; }
+  .cash-row .icon-btn { grid-column: 3; grid-row: 1; }
+}
+#pcash-paid { margin: 8px 0; }
+.stat-btn { text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.stat-btn:hover, .stat-btn:focus-visible { border-color: var(--primary); }

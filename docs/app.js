@@ -31,7 +31,7 @@
     // Projets (onglet Projets), indépendants des soldes des comptes.
     // budget / estimated / final valent null tant qu'ils ne sont pas renseignés.
     // advance = somme des paiements (gardé dans les données pour les anciennes versions et l'export).
-    projects: [],    // {id, name, note, currency:'EUR'|'MAD'|…, archived, cash (argent mis de côté, null = non renseigné), items: [{id, label, budget, estimated, advance, final, payments: [{id, date, amount, note}]}], contacts: [{id, name, role, phone, email, note}]}
+    projects: [],    // {id, name, note, currency:'EUR'|'MAD'|…, archived, cashMoves: [{id, date, amount (+ apport / − retrait), note}] (cash du projet ; les paiements cochés « cash » y puisent), items: [{id, label, budget, estimated, advance, final, payments: [{id, date, amount, note}]}], contacts: [{id, name, role, phone, email, note}]}
     meta: { lastBackup: '' },
   });
   const SCHEMA_VERSION = 3;
@@ -90,7 +90,10 @@
       })).filter(b => b.category),
       projects: (Array.isArray(s.projects) ? s.projects : []).map(p => ({
         id: String(p.id || uid()), name: String(p.name || 'Projet'), note: String(p.note || ''),
-        currency: /^[A-Z]{3}$/.test(p.currency) ? p.currency : 'EUR', archived: !!p.archived, cash: optNum(p.cash),
+        currency: /^[A-Z]{3}$/.test(p.currency) ? p.currency : 'EUR', archived: !!p.archived,
+        // Cash du projet : mouvements (apports +, retraits −). Ancien champ cash (v1.0.47) → un apport de départ
+        cashMoves: Array.isArray(p.cashMoves) ? normCashMoves(p.cashMoves)
+          : optNum(p.cash) ? [{ id: uid(), date: today(), amount: optNum(p.cash), note: 'Cash de départ' }] : [],
         items: (Array.isArray(p.items) ? p.items : []).map(i => withPayments({
           id: String(i.id || uid()), label: String(i.label || ''),
           budget: optNum(i.budget), estimated: optNum(i.estimated), final: optNum(i.final),
@@ -110,8 +113,14 @@
   function normPayments(list) {
     return list.map(x => ({
       id: String(x.id || uid()), date: /^\d{4}-\d{2}-\d{2}$/.test(x.date) ? x.date : today(),
-      amount: Math.abs(num(x.amount)), note: String(x.note || '').trim(),
+      amount: Math.abs(num(x.amount)), note: String(x.note || '').trim(), cash: !!x.cash,
     })).filter(x => x.amount > 0).sort((a, b) => a.date.localeCompare(b.date));
+  }
+  function normCashMoves(list) {
+    return list.map(x => ({
+      id: String(x.id || uid()), date: /^\d{4}-\d{2}-\d{2}$/.test(x.date) ? x.date : today(),
+      amount: num(x.amount), note: String(x.note || '').trim(),
+    })).filter(x => x.amount !== 0).sort((a, b) => a.date.localeCompare(b.date));
   }
   // Recalcule l'avance d'une dépense de projet à partir de ses paiements
   function withPayments(i) { i.advance = num(i.payments.reduce((s, x) => s + x.amount, 0)); return i; }
@@ -567,7 +576,8 @@
   function curName(c) { return (CURRENCIES.find(([k]) => k === c)?.[1] || c).replace(/ \(.*\)$/, ''); }
   // Devise proposée pour un nouveau projet : celle du dernier projet créé
   function lastCurrency() { return state.projects.length ? state.projects[state.projects.length - 1].currency : 'EUR'; }
-  function itemCost(i) { return i.final ?? i.estimated; }
+  // Coût retenu : final, sinon estimé, sinon budget (une dépense seulement budgétée compte déjà dans ce qu'il faut prévoir)
+  function itemCost(i) { return i.final ?? i.estimated ?? i.budget; }
   function itemCalc(i) {
     const cost = itemCost(i);
     const diff = cost === null ? 0 : num(cost - i.advance);
@@ -575,7 +585,7 @@
       cost, remaining: cost === null ? null : Math.max(0, diff),
       overpaid: diff < 0 ? -diff : 0,                       // avance supérieure au coût
       overBudget: i.budget !== null && cost !== null && cost > i.budget ? num(cost - i.budget) : 0,
-      basis: i.final !== null ? 'final' : i.estimated !== null ? 'estimé' : '',
+      basis: i.final !== null ? 'final' : i.estimated !== null ? 'estimé' : i.budget !== null ? 'budget' : '',
     };
   }
   function projectTotals(p) {
@@ -587,17 +597,14 @@
       t.estimated += i.estimated ?? 0; t.final += i.final ?? 0; t.advance += i.advance;
       t.cost += c.cost ?? 0; t.remaining += c.remaining ?? 0;
     }
-    // Trésorerie : total prévu = coût final, sinon estimé, sinon budget (une dépense seulement budgétée compte aussi).
-    // À financer = total prévu − déjà payé ; reste à prévoir = à financer − cash disponible.
-    t.planned = 0; t.toFund = 0;
-    for (const i of p.items) {
-      const plan = i.final ?? i.estimated ?? i.budget ?? 0;
-      t.planned += plan; t.toFund += Math.max(0, plan - i.advance);
-    }
-    t.cash = p.cash ?? 0; t.hasCash = p.cash !== null && p.cash !== undefined;
-    for (const k of ['budget', 'budgetedCost', 'estimated', 'advance', 'final', 'cost', 'remaining', 'planned', 'toFund']) t[k] = num(t[k]);
-    t.toPlan = num(Math.max(0, t.toFund - t.cash));       // cash encore à trouver
-    t.surplus = num(Math.max(0, t.cash - t.toFund));      // cash en trop par rapport au besoin
+    for (const k of ['budget', 'budgetedCost', 'estimated', 'advance', 'final', 'cost', 'remaining']) t[k] = num(t[k]);
+    // Cash du projet : apports − retraits − paiements pris sur le cash. Reste à prévoir = reste à payer − cash disponible.
+    t.cashIn = num(p.cashMoves.reduce((s, x) => s + x.amount, 0));
+    t.cashPaid = num(p.items.reduce((s, i) => s + i.payments.reduce((s2, x) => s2 + (x.cash ? x.amount : 0), 0), 0));
+    t.cash = num(t.cashIn - t.cashPaid);
+    t.hasCash = p.cashMoves.length > 0 || t.cashPaid > 0;
+    t.toPlan = num(Math.max(0, t.remaining - Math.max(0, t.cash)));   // ce qu'il faut encore trouver
+    t.surplus = num(Math.max(0, t.cash - t.remaining));               // cash en trop par rapport au reste à payer
     t.paidPct = t.cost > 0 ? Math.min(100, Math.round(t.advance / t.cost * 100)) : 0;
     t.overBudget = t.hasBudget && t.budgetedCost > t.budget ? num(t.budgetedCost - t.budget) : 0;
     return t;
@@ -681,39 +688,61 @@
       </article>`;
   }
 
-  // Trésorerie du projet : cash mis de côté et ce qu'il reste à trouver pour couvrir le total prévu
+  // Cash du projet sur la carte : enchaîne avec « Reste à payer » de la ligne du dessus
   function tresoRow(t) {
-    if (!t.planned && !t.hasCash) return '';
+    if (!t.hasCash) return '';
     return `<div class="proj-stats proj-treso">
-            <div><span class="k">Cash disponible</span><strong>${t.hasCash ? m(t.cash) : '—'}</strong></div>
-            <div><span class="k">${t.surplus ? 'Cash en trop' : 'Reste à prévoir'}</span><strong class="${t.surplus ? 'pos' : t.toPlan > 0 ? 'out' : 'pos'}">${m(t.surplus || t.toPlan)}</strong></div>
-            <div><span class="k">Total prévu</span><strong>${m(t.planned)}</strong></div>
+            <div><span class="k">Cash disponible</span><strong class="${t.cash < 0 ? 'neg' : ''}">${m(t.cash)}</strong></div>
+            <div><span class="k">${t.surplus ? 'Cash en trop' : 'Reste à prévoir'}</span><strong class="${t.surplus || !t.toPlan ? 'pos' : 'out'}">${m(t.surplus || t.toPlan)}</strong></div>
+            <div><span class="k">Couvert par le cash</span><strong>${coverPct(t)} %</strong></div>
           </div>`;
   }
-  function tresoSection(p, t) {
-    const pct = t.toFund > 0 ? Math.min(100, Math.round(t.cash / t.toFund * 100)) : (t.planned > 0 ? 100 : 0);
-    return `<div class="section-head proj-head"><h4>Trésorerie</h4><button class="btn small" data-action="project-cash" data-id="${esc(p.id)}">${t.hasCash ? '✎ Cash' : '+ Cash disponible'}</button></div>
-      <div class="detail-stats proj-detail-stats">
-        <div class="stat"><div class="k">Total prévu</div><div class="v">${m(t.planned)}</div></div>
-        <div class="stat"><div class="k">Déjà payé</div><div class="v">${m(t.advance)}</div></div>
-        <div class="stat"><div class="k">À financer</div><div class="v">${m(t.toFund)}</div></div>
-        <div class="stat"><div class="k">Cash disponible</div><div class="v">${t.hasCash ? m(t.cash) : '—'}</div></div>
-        <div class="stat"><div class="k">${t.surplus ? 'Cash en trop' : 'Reste à prévoir'}</div><div class="v ${t.surplus || !t.toPlan ? 'pos' : 'out'}">${m(t.surplus || t.toPlan)}</div></div>
-        <div class="stat"><div class="k">Couvert</div><div class="v">${pct} %</div></div>
-      </div>
-      ${t.toFund > 0 ? `<div class="prov"><div class="bar" role="img" aria-label="${pct} % du montant à financer couvert par le cash disponible"><span style="width:${pct}%"></span></div></div>` : ''}
-      <p class="hint proj-note">Total prévu = coût final, sinon estimé, sinon budget de chaque dépense. À financer = total prévu − déjà payé. Reste à prévoir = à financer − cash disponible (l'argent déjà mis de côté pour ce projet).</p>`;
+  function coverPct(t) { return t.remaining > 0 ? Math.min(100, Math.max(0, Math.round(t.cash / t.remaining * 100))) : 100; }
+  // Historique du cash : apports, retraits et paiements pris sur le cash, du plus récent au plus ancien
+  function cashHistory(p) {
+    const rows = p.cashMoves.map(x => ({ date: x.date, amount: x.amount, label: x.note || (x.amount > 0 ? 'Apport' : 'Retrait') }));
+    for (const i of p.items) for (const x of i.payments) if (x.cash) rows.push({ date: x.date, amount: -x.amount, label: `Paiement ${i.label}${x.note ? ` (${x.note})` : ''}` });
+    return rows.sort((a, b) => b.date.localeCompare(a.date));
   }
   function openProjectCash(id) {
     const p = state.projects.find(x => x.id === id); if (!p) return;
     const dlg = $('#dlg-pcash'); const f = $('#form-pcash'); f.reset();
     projCur = p.currency;
-    $('#pcash-title').textContent = `Cash disponible : ${p.name}`;
-    $('#pcash-cur').textContent = curSymbol(p.currency);
-    f.cash.value = p.cash ?? '';
-    openDialog(dlg, (rv, d) => {
-      p.cash = optNum(d.cash);
-      save(); toast(p.cash === null ? 'Cash disponible effacé' : 'Cash disponible enregistré');
+    $('#pcash-title').textContent = `Cash du projet : ${p.name}`;
+    f.querySelectorAll('[data-cur]').forEach(el => { el.textContent = curSymbol(p.currency); });
+    const paid = projectTotals(p).cashPaid;
+    const box = $('#pcash-moves');
+    const addRow = (x = {}) => {
+      const row = document.createElement('div'); row.className = 'pay-row cash-row';
+      row.innerHTML = `<input name="cm_date" type="date" required aria-label="Date">
+        <select name="cm_sign" aria-label="Type"><option value="1">+ Apport</option><option value="-1">− Retrait</option></select>
+        <input name="cm_amount" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Montant" aria-label="Montant">
+        <input name="cm_note" type="text" maxlength="60" placeholder="Note (facultatif)" aria-label="Note">
+        <button type="button" class="icon-btn" data-pay-del aria-label="Retirer cette ligne">✕</button>`;
+      row.children[0].value = x.date || today(); row.children[1].value = (x.amount ?? 1) < 0 ? '-1' : '1';
+      row.children[2].value = x.amount ? Math.abs(x.amount) : ''; row.children[3].value = x.note || '';
+      box.appendChild(row); return row;
+    };
+    const read = () => normCashMoves([...box.querySelectorAll('.cash-row')].map(r => ({ date: r.children[0].value, amount: num(r.children[2].value) * Number(r.children[1].value), note: r.children[3].value })));
+    const calc = () => {
+      projCur = p.currency;
+      const cin = num(read().reduce((s, x) => s + x.amount, 0));
+      $('#pcash-calc').innerHTML = `<span class="k">Cash disponible</span><strong class="${cin - paid < 0 ? 'neg' : ''}">${m(num(cin - paid))}</strong>
+        <span class="hint">Apports − retraits ${m(cin)}${paid ? ` − paiements pris sur le cash ${m(paid)}` : ''}</span>`;
+    };
+    box.innerHTML = '';
+    p.cashMoves.forEach(x => addRow(x));
+    if (!box.children.length) addRow();
+    $('#pcash-add-in').onclick = () => { addRow({ amount: 1 }).children[2].focus(); calc(); };
+    $('#pcash-add-out').onclick = () => { addRow({ amount: -1 }).children[2].focus(); calc(); };
+    box.onclick = e => { const b = e.target.closest('[data-pay-del]'); if (!b) return; b.closest('.cash-row').remove(); calc(); };
+    f.oninput = calc; calc();
+    const pays = cashHistory(p).filter(r => r.label.startsWith('Paiement '));
+    $('#pcash-paid').innerHTML = pays.length ? `<details class="pays"><summary>${pays.length} paiement${pays.length > 1 ? 's' : ''} pris sur le cash</summary>
+      <ul>${pays.map(r => `<li><span>${fmtDate(r.date)}</span><strong>${m(-r.amount)}</strong><em>${esc(r.label.slice(9))}</em></li>`).join('')}</ul></details>` : '';
+    openDialog(dlg, () => {
+      p.cashMoves = read();
+      save(); toast('Cash du projet enregistré');
     }, { editing: false });
   }
 
@@ -751,13 +780,15 @@
         <div class="stat"><div class="k">Avancé</div><div class="v">${m(t.advance)}</div></div>
         <div class="stat"><div class="k">Reste à payer</div><div class="v ${t.remaining > 0 ? 'out' : ''}">${m(t.remaining)}</div></div>
         <div class="stat"><div class="k">${t.overBudget ? 'Dépassement' : 'Marge sur budget'}</div><div class="v ${t.overBudget ? 'neg' : 'pos'}">${t.hasBudget ? m(Math.abs(t.budget - t.budgetedCost)) : '—'}</div></div>
+        <button type="button" class="stat stat-btn" data-action="project-cash" data-id="${esc(p.id)}" aria-label="Gérer le cash du projet"><div class="k">Cash disponible ✎</div><div class="v ${t.cash < 0 ? 'neg' : ''}">${t.hasCash ? m(t.cash) : '+ Ajouter'}</div></button>
+        <div class="stat"><div class="k">${t.surplus ? 'Cash en trop' : 'Reste à prévoir'}</div><div class="v ${t.surplus || !t.toPlan ? 'pos' : 'out'}">${m(t.surplus || t.toPlan)}</div></div>
+        <div class="stat"><div class="k">Couvert par le cash</div><div class="v">${t.hasCash ? coverPct(t) + ' %' : '—'}</div></div>
       </div>
       ${t.cost > 0 ? `<div class="prov"><div class="bar" role="img" aria-label="${t.paidPct} % déjà payé"><span style="width:${t.paidPct}%"></span></div></div>
       <p class="hint proj-paid">${t.paidPct} % du coût prévu (${m(t.cost)}) déjà payé</p>` : ''}
-      ${tresoSection(p, t)}
       <div class="section-head proj-head"><h4>Dépenses</h4><button class="btn small" data-action="pexp-new" data-id="${esc(p.id)}">+ Dépense</button></div>
       <div class="list">${p.items.length ? p.items.map(i => pexpItem(p, i)).join('') : '<div class="empty">Aucune dépense. Ajoutez-en une avec « + Dépense ».</div>'}</div>
-      <p class="hint proj-note">Coût prévu = coût final s'il est connu, sinon coût estimé. Reste à payer = coût prévu − total des paiements.</p>
+      <p class="hint proj-note">Coût prévu = coût final, sinon coût estimé, sinon budget. Reste à payer = coût prévu − paiements. Cash disponible = apports − retraits − paiements cochés « cash ». Reste à prévoir = reste à payer − cash disponible.</p>
       <div class="section-head proj-head"><h4>Contacts fournisseurs</h4><button class="btn small" data-action="pcontact-new" data-id="${esc(p.id)}">+ Contact</button></div>
       <div class="list">${p.contacts.length ? p.contacts.map(c => contactItem(p, c)).join('') : '<div class="empty">Aucun contact. Ajoutez vos artisans, traiteur, salle… avec « + Contact ».</div>'}</div>
       <button class="btn ${p.archived ? '' : 'ghost'} full" data-action="project-archive" data-id="${esc(p.id)}">${p.archived ? '↺ Réactiver le projet' : '🗄 Archiver le projet (terminé)'}</button>`;
@@ -769,6 +800,7 @@
     if (c.overpaid) flags.push(`<span class="warn">avance supérieure au coût de ${m(c.overpaid)}</span>`);
     if (c.cost !== null && c.remaining === 0 && !c.overpaid) flags.push('<span class="pos">✓ payé</span>');
     if (c.cost === null) flags.push('coût à renseigner');
+    else if (c.basis === 'budget') flags.push('sur la base du budget');
     return `<div class="item pexp ${c.overBudget ? 'over' : ''}">
       <div class="main">
         <div class="title">${esc(i.label)}</div>
@@ -781,7 +813,7 @@
         </div>
         ${flags.length ? `<div class="meta">${flags.join(' · ')}</div>` : ''}
         ${i.payments.length ? `<details class="pays"><summary>${i.payments.length} paiement${i.payments.length > 1 ? 's' : ''}</summary>
-          <ul>${i.payments.map(x => `<li><span>${fmtDate(x.date)}</span><strong>${m(x.amount)}</strong>${x.note ? `<em>${esc(x.note)}</em>` : ''}</li>`).join('')}</ul></details>` : ''}
+          <ul>${i.payments.map(x => `<li><span>${fmtDate(x.date)}</span><strong>${m(x.amount)}</strong>${x.note || x.cash ? `<em>${x.cash ? '💰 cash' : ''}${x.note && x.cash ? ' · ' : ''}${esc(x.note)}</em>` : ''}</li>`).join('')}</ul></details>` : ''}
       </div>
       <button class="icon-btn" data-action="pexp-edit" data-id="${esc(p.id)}" data-item="${esc(i.id)}" aria-label="Modifier">✎</button>
     </div>`;
@@ -859,11 +891,15 @@
       row.innerHTML = `<input name="pay_date" type="date" required aria-label="Date du paiement">
         <input name="pay_amount" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Montant" aria-label="Montant du paiement">
         <input name="pay_note" type="text" maxlength="60" placeholder="Note, mode (facultatif)" aria-label="Note du paiement">
+        <label class="pay-cash" title="Payé avec le cash du projet"><input type="checkbox" name="pay_cash"> 💰 cash</label>
         <button type="button" class="icon-btn" data-pay-del aria-label="Retirer ce paiement">✕</button>`;
       row.children[0].value = x.date || today(); row.children[1].value = x.amount ?? ''; row.children[2].value = x.note || '';
+      row.querySelector('[name=pay_cash]').checked = x.cash ?? cashDefault;
       box.appendChild(row); return row;
     };
-    const readPays = () => normPayments([...box.querySelectorAll('.pay-row')].map(r => ({ date: r.children[0].value, amount: r.children[1].value, note: r.children[2].value })));
+    // Nouveau paiement : pris sur le cash par défaut quand le projet a du cash disponible
+    const cashDefault = projectTotals(p).cash > 0;
+    const readPays = () => normPayments([...box.querySelectorAll('.pay-row')].map(r => ({ date: r.children[0].value, amount: r.children[1].value, note: r.children[2].value, cash: r.querySelector('[name=pay_cash]').checked })));
     box.innerHTML = '';
     (i ? i.payments : []).forEach(x => addRow(x));
     if (!box.children.length) addRow();
@@ -874,7 +910,7 @@
       $('#pexp-pay-total').textContent = pays.length > 1 ? `Total payé : ${m(num(pays.reduce((s, x) => s + x.amount, 0)))}` : '';
       const c = itemCalc(withPayments({ budget: optNum(f.budget.value), estimated: optNum(f.estimated.value), final: optNum(f.final.value), payments: pays }));
       const el = $('#pexp-calc');
-      if (c.cost === null) { el.innerHTML = '<span class="k">Reste à payer</span><strong>—</strong><span class="hint">Renseignez le coût estimé ou le coût final.</span>'; return; }
+      if (c.cost === null) { el.innerHTML = '<span class="k">Reste à payer</span><strong>—</strong><span class="hint">Renseignez le budget, le coût estimé ou le coût final.</span>'; return; }
       el.innerHTML = `<span class="k">Reste à payer</span><strong class="${c.remaining > 0 ? 'out' : ''}">${m(c.remaining)}</strong>
         <span class="hint">Coût ${c.basis} ${m(c.cost)} − paiements${c.overpaid ? ` · avance supérieure au coût de ${m(c.overpaid)}` : ''}${c.overBudget ? ` · <span class="neg">dépasse le budget de ${m(c.overBudget)}</span>` : ''}</span>`;
     };
