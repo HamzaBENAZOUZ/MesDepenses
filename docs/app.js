@@ -704,44 +704,73 @@
     for (const i of p.items) for (const x of i.payments) if (x.cash) rows.push({ date: x.date, amount: -x.amount, label: `Paiement ${i.label}${x.note ? ` (${x.note})` : ''}` });
     return rows.sort((a, b) => b.date.localeCompare(a.date));
   }
+  // Cash du projet : apports et retraits. Un retrait lié à une dépense est un paiement de cette dépense pris sur le cash
+  // (même donnée que la case « 💰 cash » d'un paiement) : il compte dans l'avance de la dépense et une seule fois dans le cash.
   function openProjectCash(id) {
     const p = state.projects.find(x => x.id === id); if (!p) return;
     const dlg = $('#dlg-pcash'); const f = $('#form-pcash'); f.reset();
     projCur = p.currency;
     $('#pcash-title').textContent = `Cash du projet : ${p.name}`;
     f.querySelectorAll('[data-cur]').forEach(el => { el.textContent = curSymbol(p.currency); });
-    const paid = projectTotals(p).cashPaid;
     const box = $('#pcash-moves');
+    const itemOpts = `<option value="">Aucune dépense (retrait libre)</option>` + p.items.map(i => {
+      const c = itemCalc(i);
+      return `<option value="${esc(i.id)}">${esc(i.label)}${c.remaining ? ` · reste ${esc(m(c.remaining))}` : ''}</option>`;
+    }).join('');
     const addRow = (x = {}) => {
       const row = document.createElement('div'); row.className = 'pay-row cash-row';
       row.innerHTML = `<input name="cm_date" type="date" required aria-label="Date">
         <select name="cm_sign" aria-label="Type"><option value="1">+ Apport</option><option value="-1">− Retrait</option></select>
         <input name="cm_amount" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Montant" aria-label="Montant">
         <input name="cm_note" type="text" maxlength="60" placeholder="Note (facultatif)" aria-label="Note">
-        <button type="button" class="icon-btn" data-pay-del aria-label="Retirer cette ligne">✕</button>`;
-      row.children[0].value = x.date || today(); row.children[1].value = (x.amount ?? 1) < 0 ? '-1' : '1';
-      row.children[2].value = x.amount ? Math.abs(x.amount) : ''; row.children[3].value = x.note || '';
+        <button type="button" class="icon-btn" data-pay-del aria-label="Retirer cette ligne">✕</button>
+        <select name="cm_item" class="cm-item" aria-label="Dépense payée avec ce retrait">${itemOpts}</select>`;
+      const [d, sign, amt, note] = row.children; const item = row.querySelector('[name=cm_item]');
+      d.value = x.date || today(); sign.value = (x.amount ?? 1) < 0 ? '-1' : '1';
+      amt.value = x.amount && !x.blank ? Math.abs(x.amount) : ''; note.value = x.note || '';
+      item.value = x.itemId || ''; row.dataset.pid = x.pid || x.id || '';
+      const sync = () => { item.hidden = sign.value !== '-1' || !p.items.length; };
+      sign.addEventListener('change', sync); sync();
       box.appendChild(row); return row;
     };
-    const read = () => normCashMoves([...box.querySelectorAll('.cash-row')].map(r => ({ date: r.children[0].value, amount: num(r.children[2].value) * Number(r.children[1].value), note: r.children[3].value })));
+    const readRows = () => [...box.querySelectorAll('.cash-row')].map(r => {
+      const sign = Number(r.children[1].value), item = r.querySelector('[name=cm_item]').value;
+      return { pid: r.dataset.pid, date: r.children[0].value, amount: Math.abs(num(r.children[2].value)) * sign, note: r.children[3].value, itemId: sign < 0 && p.items.some(i => i.id === item) ? item : '' };
+    }).filter(x => x.amount !== 0);
     const calc = () => {
       projCur = p.currency;
-      const cin = num(read().reduce((s, x) => s + x.amount, 0));
-      $('#pcash-calc').innerHTML = `<span class="k">Cash disponible</span><strong class="${cin - paid < 0 ? 'neg' : ''}">${m(num(cin - paid))}</strong>
-        <span class="hint">Apports − retraits ${m(cin)}${paid ? ` − paiements pris sur le cash ${m(paid)}` : ''}</span>`;
+      const rows = readRows();
+      const free = num(rows.filter(x => !x.itemId).reduce((s, x) => s + x.amount, 0));
+      const paid = num(-rows.filter(x => x.itemId).reduce((s, x) => s + x.amount, 0));
+      $('#pcash-calc').innerHTML = `<span class="k">Cash disponible</span><strong class="${free - paid < 0 ? 'neg' : ''}">${m(num(free - paid))}</strong>
+        <span class="hint">Apports − retraits ${m(free)}${paid ? ` − dépenses payées avec le cash ${m(paid)}` : ''}</span>`;
     };
     box.innerHTML = '';
-    p.cashMoves.forEach(x => addRow(x));
+    // Lignes : apports/retraits libres + paiements de dépenses pris sur le cash, par date
+    const rows = [...p.cashMoves.map(x => ({ ...x })),
+      ...p.items.flatMap(i => i.payments.filter(x => x.cash).map(x => ({ pid: x.id, date: x.date, amount: -x.amount, note: x.note, itemId: i.id })))];
+    rows.sort((a, b) => a.date.localeCompare(b.date)).forEach(x => addRow(x));
     if (!box.children.length) addRow();
-    $('#pcash-add-in').onclick = () => { addRow({ amount: 1 }).children[2].focus(); calc(); };
-    $('#pcash-add-out').onclick = () => { addRow({ amount: -1 }).children[2].focus(); calc(); };
+    $('#pcash-add-in').onclick = () => { addRow({ amount: 1, blank: true }).children[2].focus(); calc(); };
+    $('#pcash-add-out').onclick = () => { const r = addRow({ amount: -1, blank: true }); (p.items.length ? r.querySelector('[name=cm_item]') : r.children[2]).focus(); calc(); };
     box.onclick = e => { const b = e.target.closest('[data-pay-del]'); if (!b) return; b.closest('.cash-row').remove(); calc(); };
+    // Choisir une dépense propose son reste à payer comme montant
+    box.onchange = e => {
+      if (e.target.name !== 'cm_item') return;
+      const r = e.target.closest('.cash-row'); const i = p.items.find(x => x.id === e.target.value);
+      if (i && !r.children[2].value) { const rem = itemCalc(i).remaining; if (rem) r.children[2].value = rem; }
+      calc();
+    };
     f.oninput = calc; calc();
-    const pays = cashHistory(p).filter(r => r.label.startsWith('Paiement '));
-    $('#pcash-paid').innerHTML = pays.length ? `<details class="pays"><summary>${pays.length} paiement${pays.length > 1 ? 's' : ''} pris sur le cash</summary>
-      <ul>${pays.map(r => `<li><span>${fmtDate(r.date)}</span><strong>${m(-r.amount)}</strong><em>${esc(r.label.slice(9))}</em></li>`).join('')}</ul></details>` : '';
+    $('#pcash-paid').innerHTML = '';
     openDialog(dlg, () => {
-      p.cashMoves = read();
+      const rows = readRows();
+      p.cashMoves = normCashMoves(rows.filter(x => !x.itemId).map(x => ({ ...x, id: x.pid })));
+      for (const i of p.items) {
+        const mine = rows.filter(x => x.itemId === i.id).map(x => ({ id: x.pid || uid(), date: x.date, amount: -x.amount, note: x.note, cash: true }));
+        i.payments = normPayments([...i.payments.filter(x => !x.cash), ...mine]);
+        withPayments(i);
+      }
       save(); toast('Cash du projet enregistré');
     }, { editing: false });
   }

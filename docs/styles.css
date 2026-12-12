@@ -499,3 +499,6 @@ html.native body.layer-open #toast { bottom: calc(var(--sab, 0px) + 16px); }
 #pcash-paid { margin: 8px 0; }
 .stat-btn { text-align: left; font: inherit; color: inherit; cursor: pointer; }
 .stat-btn:hover, .stat-btn:focus-visible { border-color: var(--primary); }
+.cash-row .cm-item { grid-column: 1 / -1; }
+.cash-row .cm-item[hidden] { display: none; }
+@media (max-width: 480px) { .cash-row .cm-item { grid-row: 3; } }
